@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sign in · OPPO CZ sales room</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:"Inter";font-weight:100 900;font-display:swap;src:url(/fonts/inter-latin-wght-normal.woff2) format("woff2-variations")}
+@font-face{font-family:"Inter Tight";font-weight:100 900;font-display:swap;src:url(/fonts/inter-tight-latin-wght-normal.woff2) format("woff2-variations")}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#060807;color:#eef4f0;font-family:"Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased;display:grid;place-items:center;padding:24px;overflow:hidden}
+.glow{position:fixed;inset:-20%;pointer-events:none;background:
+  radial-gradient(520px 380px at 30% 30%,rgba(52,232,158,.22),transparent 60%),
+  radial-gradient(520px 420px at 72% 70%,rgba(91,140,255,.16),transparent 60%);filter:blur(10px);animation:drift 14s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate3d(3%,-2%,0) scale(1.05)}}
+.gridbg{position:fixed;inset:0;pointer-events:none;opacity:.05;background-image:linear-gradient(rgba(255,255,255,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.5) 1px,transparent 1px);background-size:56px 56px;mask-image:radial-gradient(circle at 50% 50%,#000 20%,transparent 70%)}
+.card{position:relative;width:min(400px,100%);padding:34px 30px 28px;border-radius:24px;background:rgba(14,19,17,.72);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.09);box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.card::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(140deg,rgba(52,232,158,.6),transparent 40%,transparent 70%,rgba(91,140,255,.45));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.brand{display:flex;align-items:center;gap:10px;font-family:"Inter Tight",sans-serif;font-weight:650;letter-spacing:.02em}
+.mark{width:28px;height:28px;border-radius:9px;background:conic-gradient(from 210deg,#34e89e,#1fb6ff,#34e89e);box-shadow:0 0 24px rgba(52,232,158,.35)}
+h1{font-family:"Inter Tight",sans-serif;font-weight:600;font-size:28px;letter-spacing:-.03em;line-height:1.1;margin:26px 0 6px}
+h1 em{font-style:normal;background:linear-gradient(92deg,#34e89e,#7cf5ff 70%);-webkit-background-clip:text;background-clip:text;color:transparent}
+p{margin:0 0 22px;color:#8a958f;font-size:14px}
+label{display:block;font-size:12.5px;color:#c4ccc7;margin-bottom:8px}
+input[type=password]{width:100%;padding:14px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#eef4f0;font:inherit;font-size:15px;outline:none;transition:border-color .2s,box-shadow .2s}
+input[type=password]:focus{border-color:rgba(52,232,158,.6);box-shadow:0 0 0 4px rgba(52,232,158,.12)}
+button{margin-top:14px;width:100%;padding:14px;border:0;border-radius:12px;background:linear-gradient(92deg,#34e89e,#2fd5ef);color:#04110b;font:inherit;font-weight:650;font-size:15px;cursor:pointer;transition:transform .15s,box-shadow .2s}
+button:hover{box-shadow:0 10px 30px rgba(52,232,158,.3);transform:translateY(-1px)}
+.msg{display:none;margin:0 0 16px;padding:10px 12px;border-radius:10px;font-size:13px}
+.msg.err{background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.3);color:#ffb3b3}
+.msg.ok{background:rgba(52,232,158,.08);border:1px solid rgba(52,232,158,.25);color:#a7f3d0}
+.foot{margin-top:18px;font-size:12px;color:#56615b;text-align:center}
+@media (prefers-reduced-motion:reduce){.glow{animation:none}}
+</style>
+</head>
+<body>
+<div class="glow"></div><div class="gridbg"></div>
+<form class="card" method="post" action="/api/login" autocomplete="on">
+  <div class="brand"><span class="mark"></span>OPPO CZ</div>
+  <h1>Sales room<br><em>Find X10 Series</em></h1>
+  <p>Internal launch dashboard. Enter the team password to continue.</p>
+  <div class="msg err" id="err">That password did not work. Try again.</div>
+  <div class="msg ok" id="out">You are signed out.</div>
+  <label for="pw">Password</label>
+  <input type="password" id="pw" name="password" required autofocus autocomplete="current-password">
+  <input type="hidden" name="next" id="next" value="/">
+  <button type="submit">Open dashboard</button>
+  <div class="foot">Internal · OPPO Czech Republic</div>
+</form>
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (q.get('error')) document.getElementById('err').style.display = 'block';
+    if (q.get('out')) document.getElementById('out').style.display = 'block';
+    var n = q.get('next');
+    if (n && n.charAt(0) === '/' && n.charAt(1) !== '/' && n.charAt(1) !== '\\') document.getElementById('next').value = n;
+  })();
+</script>
+</body>
+</html>

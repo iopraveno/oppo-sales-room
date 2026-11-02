@@ -1,0 +1,13 @@
+{
+  "name": "oppo-cz-sales-room",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Find X10 Series launch dashboard (static site + password gate on Vercel)",
+  "dependencies": {
+    "@vercel/functions": "^3.10.5"
+  },
+  "scripts": {
+    "dev": "node tools/dev-server.mjs"
+  }
+}
