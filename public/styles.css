@@ -54,8 +54,7 @@ main{position:relative;z-index:1;max-width:1320px;margin:0 auto;padding:0 clamp(
 
 /* ---------- hero ---------- */
 .hero{padding:clamp(36px,6vw,72px) 0 28px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:end}
-.eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:600}
-.hero h1{font-family:var(--display);font-weight:600;font-size:clamp(34px,4.6vw,58px);line-height:1.02;letter-spacing:-.035em;margin:14px 0 16px}
+.hero h1{font-family:var(--display);font-weight:600;font-size:clamp(34px,4.6vw,58px);line-height:1.02;letter-spacing:-.035em;margin:0 0 16px}
 .hero h1 em{font-style:normal;background:linear-gradient(92deg,var(--accent),#7cf5ff 70%);-webkit-background-clip:text;background-clip:text;color:transparent}
 .lede{color:var(--fg-2);font-size:clamp(15px,1.25vw,17px);max-width:40em;margin:0}
 .lede b{color:var(--fg);font-weight:600}
@@ -81,7 +80,7 @@ main{position:relative;z-index:1;max-width:1320px;margin:0 auto;padding:0 clamp(
 /* ---------- sections ---------- */
 section.block{padding-top:clamp(48px,6vw,84px)}
 .sec-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:end;margin-bottom:22px}
-.sec-head h2{font-family:var(--display);font-weight:600;font-size:clamp(24px,2.7vw,36px);letter-spacing:-.03em;line-height:1.1;margin:10px 0 8px;max-width:28em}
+.sec-head h2{font-family:var(--display);font-weight:600;font-size:clamp(24px,2.7vw,36px);letter-spacing:-.03em;line-height:1.1;margin:0 0 8px;max-width:28em}
 .sec-head p{margin:0;color:var(--muted);max-width:52em}
 .grid{display:grid;gap:16px}
 .g-2{grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
