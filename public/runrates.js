@@ -456,7 +456,7 @@ const rrpOf=e=>S.rrp.get(e)?.rrp??null;
 async function loadPrices(){try{const r=await fetch('/api/prices',{cache:'no-store'});if(r.ok)S.prices=await r.json()}catch(e){}}
 async function refreshPrices(){const b=$('#rrpBtn');b.disabled=true;b.textContent='Reading oppo.com…';
   try{const r=await fetch('/api/prices',{method:'POST',headers:{'x-by':encodeURIComponent($('#uName').value||load('name','')||'')}});const j=await r.json().catch(()=>({}));
-    if(r.status===401){location.href='/login?next=/runrates';return}
+    if(r.status===401){location.href='/login?next=/';return}
     if(!r.ok)throw new Error(j.error||('HTTP '+r.status));S.prices=j;computeRrp();render();toast(j.fresh?'Prices were read a moment ago, showing those.':`Read ${j.items.length} prices from oppo.com.`)}
   catch(e){toast(`Could not read oppo.com (${e.message||e}). The saved prices stay as they were.`,6000)}finally{b.disabled=false;b.textContent='Refresh now'}}
 
@@ -853,7 +853,7 @@ const gunzip=async b=>new Response(new Blob([b]).stream().pipeThrough(new Decomp
 async function loadBase(){
   S.storeError=null;
   const m=await fetch('/api/runrates?what=meta',{cache:'no-store',credentials:'same-origin'});
-  if(m.status===401){location.href='/login?next=/runrates';throw new Error('auth')}
+  if(m.status===401){location.href='/login?next=/';throw new Error('auth')}
   if(!m.ok){let e='The data could not be loaded.';try{e=(await m.json()).error||e}catch(x){}S.storeError=e;S.meta=null;S.base=null;return}
   S.meta=await m.json();
   if(!S.meta.version){S.base=null;return}
@@ -879,7 +879,7 @@ async function publish(){
     const snap=snapshot();const body=await gzip(JSON.stringify(snap));
     const res=await fetch('/api/runrates',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/octet-stream','x-base-version':S.meta?.version||'','x-by':encodeURIComponent(by),'x-upload-key':key,'x-summary':encodeURIComponent(summaryText())},body});
     if(res.status===409){await loadBase();process();render();toast('Someone published an update a moment ago. Their data is now under your files; check the preview and publish again.',7000);return}
-    if(res.status===401){location.href='/login?next=/runrates';return}
+    if(res.status===401){location.href='/login?next=/';return}
     const out=await res.json().catch(()=>({}));
     if(!res.ok){toast(out.error||('Publishing failed ('+res.status+')'),6000);return}
     S.meta=out;S.base=snap;S.draft=null;S.f.autoTo=true;process();render();toast('Published. Everyone now sees the new data.')

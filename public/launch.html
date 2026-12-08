@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Find X10 Series · CZ sales room</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-tight-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand"><span class="brand-mark"></span>OPPO CZ <small>Sales room</small></div>
+    <nav class="nav" id="nav">
+      <a href="#overview">Overview</a>
+      <a href="#race">Launch race</a>
+      <a href="#momentum">Momentum</a>
+      <a href="#channels">Channels</a>
+      <a href="#mix">Product mix</a>
+      <a href="#estore">E-store</a>
+      <a href="#notes">Notes</a>
+    </nav>
+    <span class="chip"><span class="dot"></span><span id="freshness">Loading data</span></span>
+    <a class="xlink" href="/">Runrates</a>
+    <a class="logout" href="/api/logout">Log out</a>
+  </div>
+</header>
+
+<main>
+  <!-- ============ OVERVIEW ============ -->
+  <section id="overview" class="hero">
+    <div class="reveal">
+      <h1>Launch tracker for the <em>Find X10 Series</em></h1>
+      <p class="lede" id="lede">&nbsp;</p>
+    </div>
+    <div class="hero-big reveal">
+      <div class="big-label"><span>Units sold to customers since open sales</span><span id="big-days"></span></div>
+      <div class="big-num"><span id="big-units" data-count>0</span><small>units</small></div>
+      <div class="big-sub" id="big-sub">&nbsp;</div>
+      <div class="spark" id="spark"></div>
+    </div>
+  </section>
+
+  <div class="kpis reveal" id="kpis">
+    <div class="kpi"><div class="k-label">Find X10 Pro Max</div><div class="k-val" id="k-pm">-</div><div class="k-note" id="k-pm-n">&nbsp;</div><div class="k-bar" id="k-pm-b"></div></div>
+    <div class="kpi"><div class="k-label">Sell-out value at RRP</div><div class="k-val" id="k-val">-</div><div class="k-note" id="k-val-n">&nbsp;</div></div>
+    <div class="kpi"><div class="k-label" id="k-vs-l">vs Find X9 Ultra</div><div class="k-val" id="k-vs">-</div><div class="k-note" id="k-vs-n">&nbsp;</div></div>
+    <div class="kpi"><div class="k-label">Current pace</div><div class="k-val" id="k-pace">-</div><div class="k-note" id="k-pace-n">&nbsp;</div></div>
+    <div class="kpi"><div class="k-label">Top channel</div><div class="k-val" id="k-top">-</div><div class="k-note" id="k-top-n">&nbsp;</div><div class="k-bar" id="k-top-b"></div></div>
+  </div>
+
+  <!-- ============ RACE ============ -->
+  <section id="race" class="block">
+    <div class="sec-head reveal">
+      <div>
+        <h2 id="race-h">&nbsp;</h2>
+        <p>Cumulative units by day since sales opened. The X9 Ultra line is its pre-order launch in April and May, counted the same way across the same partners.</p>
+      </div>
+    </div>
+    <div class="grid g-main">
+      <div class="card reveal">
+        <div class="card-head">
+          <div><h3>Cumulative units, day by day</h3><p class="sub">Points mark the end of each reporting period</p></div>
+          <div class="legend"><span><i class="ln" style="background:var(--c-series)"></i>X10 Series</span><span><i class="ln" style="background:var(--accent)"></i>X10 Pro Max</span><span><i class="ln dash"></i>X9 Ultra</span></div>
+        </div>
+        <div class="chart" id="c-race" style="height:380px"></div>
+      </div>
+      <div class="insights" id="race-ins"></div>
+    </div>
+  </section>
+
+  <!-- ============ MOMENTUM ============ -->
+  <section id="momentum" class="block">
+    <div class="sec-head reveal">
+      <div>
+        <h2 id="mom-h">&nbsp;</h2>
+        <p>Units per day, by channel. Multi-day reporting periods (weekends) are spread evenly over their days, so each bar shows a true daily pace.</p>
+      </div>
+    </div>
+    <div class="grid g-main">
+      <div class="card reveal">
+        <div class="card-head">
+          <div><h3>Daily sales pace by channel</h3><p class="sub">Average units per day in each reporting period</p></div>
+          <div class="legend" id="leg-partners"></div>
+        </div>
+        <div class="chart" id="c-pace" style="height:340px"></div>
+      </div>
+      <div class="insights" id="mom-ins"></div>
+    </div>
+    <div class="card reveal" style="margin-top:16px">
+      <div class="card-head"><div><h3>Channel × period heatmap</h3><p class="sub">Units reported per period; colour shows units per day</p></div></div>
+      <div class="tbl-wrap"><table class="tbl heat" id="t-heat"></table></div>
+    </div>
+  </section>
+
+  <!-- ============ CHANNELS ============ -->
+  <section id="channels" class="block">
+    <div class="sec-head reveal">
+      <div>
+        <h2 id="ch-h">&nbsp;</h2>
+        <p>Share of units by partner, and how the channel mix moved against the Find X9 Ultra launch.</p>
+      </div>
+    </div>
+    <div class="grid g-2">
+      <div class="card reveal">
+        <div class="card-head"><div><h3>Units by channel</h3><p class="sub">Find X10 Series since open sales</p></div></div>
+        <div class="chart" id="c-partners"></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-head">
+          <div><h3>Channel share: X9 Ultra → X10 Series</h3><p class="sub">Share of launch units, same partners</p></div>
+          <div class="legend"><span><i style="background:var(--c-x9);border-radius:50%"></i>X9 Ultra</span><span><i style="background:var(--accent);border-radius:50%"></i>X10 Series</span></div>
+        </div>
+        <div class="chart" id="c-dumbbell"></div>
+      </div>
+    </div>
+    <div class="grid g-3" style="margin-top:16px" id="ch-ins"></div>
+  </section>
+
+  <!-- ============ MIX ============ -->
+  <section id="mix" class="block">
+    <div class="sec-head reveal">
+      <div>
+        <h2 id="mix-h">&nbsp;</h2>
+        <p>Which model, memory and colour customers chose, how the mix shifted after launch week, and what it is worth at recommended retail price.</p>
+      </div>
+    </div>
+    <div class="card reveal">
+      <div class="card-head"><div><h3>Model split</h3><p class="sub">Share of all Find X10 Series units</p></div></div>
+      <div class="mixbar" id="mixbar"></div>
+      <div class="grid g-3" id="mix-cards"></div>
+    </div>
+    <div class="grid g-2" style="margin-top:16px">
+      <div class="card reveal">
+        <div class="card-head">
+          <div><h3>Mix shift over time</h3><p class="sub">Share of each model in every reporting period</p></div>
+          <div class="legend" id="leg-groups"></div>
+        </div>
+        <div class="chart" id="c-shift" style="height:300px"></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-head"><div><h3>Colour preference</h3><p class="sub">Split within each model</p></div></div>
+        <div class="colors" id="colors"></div>
+      </div>
+    </div>
+    <div class="card reveal" style="margin-top:16px">
+      <div class="card-head"><div><h3>Variant × channel</h3><p class="sub">Units since open sales; colour intensity follows units</p></div></div>
+      <div class="tbl-wrap"><table class="tbl heat" id="t-matrix"></table></div>
+    </div>
+  </section>
+
+  <!-- ============ E-STORE ============ -->
+  <section id="estore" class="block">
+    <div class="sec-head reveal">
+      <div>
+        <h2 id="es-h">&nbsp;</h2>
+        <p id="es-p">&nbsp;</p>
+      </div>
+    </div>
+    <div class="kpis reveal" id="es-kpis">
+      <div class="kpi"><div class="k-label">Revenue incl. VAT</div><div class="k-val" id="e-rev">-</div><div class="k-note" id="e-rev-n">&nbsp;</div></div>
+      <div class="kpi"><div class="k-label">Paid orders</div><div class="k-val" id="e-ord">-</div><div class="k-note" id="e-ord-n">&nbsp;</div></div>
+      <div class="kpi"><div class="k-label">Average order value</div><div class="k-val" id="e-aov">-</div><div class="k-note">incl. VAT</div></div>
+      <div class="kpi"><div class="k-label">Share of X10 Series sell-out</div><div class="k-val" id="e-share">-</div><div class="k-note" id="e-share-n">&nbsp;</div><div class="k-bar" id="e-share-b"></div></div>
+      <div class="kpi"><div class="k-label">Rezervace: deposit → purchase</div><div class="k-val" id="e-conv">-</div><div class="k-note" id="e-conv-n">&nbsp;</div></div>
+    </div>
+    <div class="grid g-main" style="margin-top:4px">
+      <div class="card reveal">
+        <div class="card-head">
+          <div><h3>Revenue since the e-store opened</h3><p class="sub">Running total incl. VAT, by the day each order was fully paid</p></div>
+          <div class="legend"><span><i class="ln" style="background:var(--accent)"></i>Revenue</span><span><i style="background:rgba(91,140,255,.75)"></i>Rezervace deposits per day</span></div>
+        </div>
+        <div class="chart" id="c-erev"></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-head"><div><h3>Rezervace funnel</h3><p class="sub">Unique customers, tests excluded</p></div></div>
+        <div class="chart" id="c-funnel"></div>
+        <div class="insights" id="es-rez" style="margin-top:14px"></div>
+      </div>
+    </div>
+    <div class="grid g-2" style="margin-top:16px">
+      <div class="card reveal">
+        <div class="card-head"><div><h3>Revenue by product</h3><p class="sub">Incl. VAT, after discounts</p></div></div>
+        <div class="chart" id="c-eprod"></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-head"><div><h3>E-store vs market mix</h3><p class="sub">Share of Find X10 Series units by model</p></div></div>
+        <div class="chart" id="c-emix"></div>
+        <p class="sub" id="es-mix-note" style="margin-top:10px">&nbsp;</p>
+      </div>
+    </div>
+    <div class="card reveal" style="margin-top:16px">
+      <details class="orders">
+        <summary>Show all e-store orders <span class="pill" id="es-count"></span></summary>
+        <div class="tbl-wrap"><table class="tbl" id="t-orders"></table></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ============ NOTES ============ -->
+  <section id="notes" class="block">
+    <div class="sec-head reveal"><div><h2>How the numbers are built</h2></div></div>
+    <div class="card reveal">
+      <div class="notes" id="notes-body">
+        <p><b>Partner sell-out.</b> Units come from the sales team's Open Sales workbook (sheet "X10 Series detail"), as reported by each partner per period. They are net of returns that partners reported. Totals are checked against the "X10 Series Total" sheet on every update: <span id="n-check"></span></p>
+        <p><b>Days since launch.</b> Day 1 is the first day of open sales (<span id="n-launch"></span> for X10, <span id="n-launch9"></span> for X9 Ultra). Periods that cover several days count at their last day. The X9 Ultra comparison uses its pre-order sell-out across the same partners. The OPPO e-store did not exist at that point.</p>
+        <p><b>Daily pace.</b> A period of several days is split evenly across its days. "Launch week" is days 1-7. The outlook simply extends the pace since launch week to day 30 and is not a forecast.</p>
+        <p><b>Value at RRP.</b> Units × recommended retail price incl. VAT (<span id="n-rrp"></span>). It is an indicator of retail value, not OPPO revenue: partner purchase prices and launch promotions differ.</p>
+        <p><b>E-store.</b> From the Mars order export. Counts orders that were paid and not cancelled, from launch on <span id="n-elaunch"></span>. Delivering, Pushed and Finished all count, because the delivery status in Mars is not updated. Revenue includes VAT, shipping and Rezervace deposits. Internal, HQ and test orders are left out. Refunded deposits are not revenue.</p>
+        <p><b>Reconciliation.</b> <span id="n-recon"></span></p>
+        <p><b>Privacy.</b> The dashboard holds no customer names or contact details. E-store customers are counted only as anonymous totals.</p>
+      </div>
+    </div>
+    <footer><span id="foot-l"></span><span>Internal · OPPO Czech Republic · do not forward</span></footer>
+  </section>
+</main>
+
+<div id="tip"></div>
+<script src="/vendor/d3.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

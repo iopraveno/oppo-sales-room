@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Find X10 Series launch dashboard (static site + password gate on Vercel)",
+  "description": "OPPO CZ sales room: runrates dashboard and Find X10 launch tracker (static site + password gate on Vercel)",
   "dependencies": {
     "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.10.5"

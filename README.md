@@ -2,13 +2,14 @@
 
 Internal dashboards behind a shared password, hosted on Vercel:
 
-- `/` - Find X10 Series launch tracker (static data file, updated with `tools/build_data.py`)
-- `/runrates` - weekly sell-out, stock and runrates for all partners and the e-shop, updated by uploading the partner reports in the browser
+- `/` - runrates: weekly sell-out, stock and runrates for all partners and the e-shop, updated by uploading the partner reports in the browser
+- `/launch` - the Find X10 Series launch tracker (static data file, updated with `tools/build_data.py`), kept for reference and linked as "X10 launch" in the top bar. The old `/runrates` address redirects to `/`.
 
-- `public/` - the launch tracker (`index.html`, `app.js`, `styles.css`), the runrates page (`runrates.html`, `runrates.js`), login page, fonts, vendored libraries
+- `public/` - the runrates page (`index.html`, `runrates.js`), the launch tracker (`launch.html`, `app.js`), shared `styles.css`, login page, fonts, vendored libraries
 - `public/data/sales.json` - the only data file, built from the two Excel sources (no customer names or contacts)
 - `middleware.js`, `api/login.js`, `api/logout.js`, `lib/auth.js` - password gate
 - `api/runrates.js`, `lib/runrates-store.js` - stores the runrates dataset in a private Vercel Blob store, with version history
+- `api/prices.js`, `lib/oppo-prices.js` - official prices from oppo.com/cz/store, refreshed by a weekly cron
 - `tools/build_data.py` - turns the Excel files into `sales.json`
 - `tools/dev-server.mjs` - local preview that behaves like Vercel
 
@@ -21,7 +22,7 @@ Internal dashboards behind a shared password, hosted on Vercel:
 
 Changing `DASHBOARD_PASSWORD` (plus a redeploy) logs everyone out.
 
-## Runrates page (`/runrates`)
+## Runrates (home page)
 
 ### One-time setup
 
@@ -29,7 +30,7 @@ Changing `DASHBOARD_PASSWORD` (plus a redeploy) logs everyone out.
 2. **Upload password** (optional but recommended): add `UPLOAD_PASSWORD` in Settings → Environment Variables. Everyone with the dashboard password can view; only people who also know the upload password can publish. Without it, anyone signed in can publish.
 3. **Price refresh**: add `CRON_SECRET` (any long random string) in Settings → Environment Variables. Vercel sends it with the weekly cron in `vercel.json`, which reads the official prices from oppo.com/cz/store every Monday at 05:17 Prague time (04:17 UTC). Without it the cron is refused, and prices only refresh with the button.
 4. Redeploy once.
-5. Open `/runrates`, go to *Data & uploads*, enter your name and the upload password, drop the latest `Runrates_OPPO.xlsx` (it brings the history and the product mapping), check the preview and press **Publish update**. If the workbook already contains the latest week, that is all; the partner files start with the next week.
+5. Open the site, go to *Data & uploads*, enter your name and the upload password, drop the latest `Runrates_OPPO.xlsx` (it brings the history and the product mapping), check the preview and press **Publish update**. If the workbook already contains the latest week, that is all; the partner files start with the next week.
 6. In *Official prices from oppo.com* press **Refresh now** once.
 
 ### Every week
@@ -58,7 +59,7 @@ Every publish is stored as a version; *Update history* can restore any of the la
 
 **Download Excel** builds the runrates workbook in the classic layout in the browser: DOS sheets per category (OPPO Total plus a block per model: Sell In, Stock, Sell-Out, Dos, Sell Through), PSI Data, the runrate table, weekly totals and the Source sheets in each partner's format. It works across years, unlike the old workbook whose formulas look for "26" + week.
 
-## Updating the launch tracker
+## Updating the launch tracker (`/launch`)
 
 Two inputs:
 

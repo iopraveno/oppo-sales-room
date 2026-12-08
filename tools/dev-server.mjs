@@ -25,6 +25,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${port}`);
   const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
   const request = new Request(url, { method: req.method, headers: req.headers, body });
+  if (url.pathname === '/runrates') { res.writeHead(307, { Location: '/' }); return res.end(); }
   if (matcher.test(url.pathname)) {
     const r = await mw(request);
     if (!r.headers.get('x-middleware-next')) return send(res, r);

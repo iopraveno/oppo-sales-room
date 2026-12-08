@@ -4,222 +4,299 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Find X10 Series · CZ sales room</title>
+<title>Runrates · OPPO CZ sales room</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter-tight-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css">
+<style>
+/* Runrates page. Shares fonts, colours, top bar, cards, KPIs and tables with styles.css. */
+:root{--crit:#ff6b6b;--ser:#ffa26b;--okc:#34e89e}
+[hidden]{display:none!important}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;border-radius:11px;border:1px solid var(--line-2);background:var(--panel-2);color:var(--fg);font:inherit;font-size:13.5px;cursor:pointer;white-space:nowrap;text-decoration:none;transition:border-color .2s,background .2s}
+.btn:hover{border-color:rgba(52,232,158,.5)}
+.btn.pri{border:0;background:linear-gradient(92deg,#34e89e,#2fd5ef);color:#04110b;font-weight:650}
+.btn.pri:hover{box-shadow:0 10px 30px rgba(52,232,158,.25)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.sm{min-height:32px;padding:0 10px;font-size:12.5px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.nav a{cursor:pointer}
+.muted{color:var(--muted)}
+.r,.num{text-align:right;white-space:nowrap}
+
+/* banner shown while an update is being prepared */
+.banner{position:sticky;top:57px;z-index:19;background:linear-gradient(92deg,rgba(255,200,87,.16),rgba(255,200,87,.06));border-bottom:1px solid rgba(255,200,87,.3);backdrop-filter:blur(14px)}
+.banner .in{max-width:1320px;margin:0 auto;padding:10px clamp(16px,3vw,36px);display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:13.5px}
+.banner b{color:#ffd98a}
+
+/* filter bar */
+.fbar{position:sticky;top:57px;z-index:18;background:rgba(6,8,7,.82);backdrop-filter:saturate(160%) blur(18px);-webkit-backdrop-filter:saturate(160%) blur(18px);border-bottom:1px solid var(--line)}
+.has-banner .fbar{top:101px}
+.fbar .in{max-width:1320px;margin:0 auto;padding:10px clamp(16px,3vw,36px);display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.search{position:relative;flex:1 1 280px;max-width:420px}
+.search input{width:100%;min-height:40px;border-radius:12px;border:1px solid var(--line-2);background:rgba(255,255,255,.04);color:var(--fg);font:inherit;font-size:15px;padding:0 12px 0 36px;outline:none}
+.search input:focus{border-color:rgba(52,232,158,.6);box-shadow:0 0 0 4px rgba(52,232,158,.12)}
+.search svg{position:absolute;left:12px;top:12px;opacity:.6}
+.sugg{position:absolute;top:46px;left:0;right:0;z-index:40;background:rgba(14,19,17,.97);border:1px solid var(--line-2);border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.5);max-height:420px;overflow:auto;display:none;padding:4px}
+.sugg button{display:flex;gap:10px;width:100%;text-align:left;border:0;background:none;color:var(--fg);padding:9px 10px;border-radius:9px;cursor:pointer;align-items:baseline;font:inherit;font-size:13.5px}
+.sugg button:hover,.sugg button.on{background:var(--panel-2)}
+.sugg small{color:var(--muted);margin-left:auto;white-space:nowrap;font-size:12px}
+.fgrp{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.fgrp>span{font-size:11.5px;color:var(--faint);margin-right:2px}
+.fchip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg-2);cursor:pointer;font:inherit;font-size:12.5px;white-space:nowrap;transition:background .15s,border-color .15s}
+.fchip:hover{border-color:var(--line-2);color:var(--fg)}
+.fchip.on{background:rgba(52,232,158,.12);border-color:rgba(52,232,158,.45);color:var(--fg)}
+.fchip i{width:8px;height:8px;border-radius:3px;display:inline-block}
+.sel{min-height:30px;border-radius:9px;border:1px solid var(--line);background:#0e1311;color:var(--fg);padding:0 8px;font:inherit;font-size:12.5px}
+.spacer{flex:1}
+
+.panel{display:none}.panel.on{display:block}
+.hero{padding-top:clamp(28px,4vw,52px)}
+.hero h1 em{white-space:nowrap}
+.k-note .up,.k-note .down{font-weight:600}
+.chart .ch{position:absolute;inset:0}
+.empty{display:grid;place-items:center;color:var(--muted);font-size:13.5px;min-height:120px;text-align:center;height:100%}
+.tw{max-height:72vh;overflow:auto;margin:0 -6px;padding:0 6px}
+.tbl th.s{cursor:pointer;user-select:none}
+.tbl th.s:hover{color:var(--fg)}
+.tbl thead th{position:sticky;top:0;background:#0b0f0d;z-index:1}
+.tbl tbody tr.cl{cursor:pointer}
+.tbl tbody tr.cl:hover td{background:rgba(255,255,255,.03)}
+.tbl td.nm{max-width:360px}
+.tbl td.nm b{font-weight:600}
+.tbl td.nm small{display:block;color:var(--muted);font-size:11.5px}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.t-crit{color:#ffb3b3;background:rgba(255,107,107,.1);border-color:rgba(255,107,107,.3)}
+.t-ser{color:#ffcfa8;background:rgba(255,162,107,.1);border-color:rgba(255,162,107,.3)}
+.t-good{color:#a7f3d0;background:rgba(52,232,158,.08);border-color:rgba(52,232,158,.28)}
+.t-n{color:var(--muted);border-color:var(--line-2)}
+.tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:14px}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:11px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--fg-2);padding:0 12px;min-height:34px;cursor:pointer;font:inherit;font-size:12.5px}
+.seg button.on{background:rgba(52,232,158,.14);color:var(--fg)}
+.more{margin-top:12px}
+.sw2{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:0}
+
+/* data & uploads */
+.upl{border-color:rgba(52,232,158,.3);background:linear-gradient(150deg,rgba(52,232,158,.08),rgba(255,255,255,.015) 50%)}
+.drop{border:1.5px dashed rgba(52,232,158,.4);border-radius:16px;padding:22px;text-align:center;color:var(--fg-2);cursor:pointer;transition:background .2s,border-color .2s;margin-top:14px}
+.drop.over{background:rgba(52,232,158,.08);border-color:var(--accent)}
+.drop b{color:var(--fg)}
+.row2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px 14px}
+label.f{display:grid;gap:5px;font-size:12.5px;color:var(--muted)}
+label.f input,label.f select{min-height:40px;border:1px solid var(--line-2);border-radius:10px;padding:0 11px;background:rgba(255,255,255,.04);color:var(--fg);font:inherit;font-size:15px}
+.files{display:grid;gap:8px;margin-top:14px}
+.fcard{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 14px}
+.fcard.err{border-color:rgba(255,107,107,.45)}
+.fcard .nm{font-weight:600;overflow-wrap:anywhere}
+.fcard .meta{font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:3px}
+.fcard .ctl{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.changes{margin-top:14px;font-size:13px}
+.changes li{margin:3px 0;color:var(--fg-2)}
+.cov td.h{text-align:center;min-width:46px}
+.cov .y{color:#06110c;background:var(--accent);border-radius:7px;font-weight:600;padding:3px 0}
+.cov .p{color:var(--fg);background:rgba(52,232,158,.22);border-radius:7px;padding:3px 0}
+.cov .m{color:var(--faint)}
+details.box{border:1px solid var(--line);background:var(--panel);border-radius:var(--r-lg);padding:16px 20px;margin-top:16px}
+details.box summary{cursor:pointer;font-weight:600;font-size:15px}
+.note{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+.clist{list-style:none;margin:0;padding:0;font-size:13px;line-height:1.9;color:var(--fg-2,#c4ccc7)}
+.clist .muted{display:inline-block;min-width:52px}
+#rrpTable a,#rrpSub a{color:inherit;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:2px}
+.man{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px}
+@media(max-width:900px){.man{grid-template-columns:minmax(0,1fr)}}
+.shot{border:1.5px dashed var(--line-2);border-radius:14px;min-height:240px;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:13px;padding:14px;margin-top:12px;overflow:auto;outline:none}
+.shot:focus{border-color:rgba(52,232,158,.5)}
+.shot img{max-width:100%;border-radius:8px;display:block}
+.minput{flex:1 1 240px;min-height:34px;border:1px solid var(--line-2);border-radius:10px;padding:0 11px;background:rgba(255,255,255,.04);color:var(--fg);font:inherit;font-size:14px}
+.gin{width:86px;min-height:34px;border:1px solid var(--line-2);border-radius:9px;padding:0 8px;background:rgba(255,255,255,.04);color:var(--fg);font:inherit;font-size:14px;text-align:right}
+
+/* product drawer */
+.drawer{position:fixed;inset:0 0 0 auto;width:min(760px,100vw);background:rgba(10,14,12,.97);backdrop-filter:blur(18px);border-left:1px solid var(--line-2);box-shadow:-30px 0 60px rgba(0,0,0,.5);z-index:45;transform:translateX(105%);transition:transform .25s var(--ease);display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.drawer header{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.drawer header h2{font-family:var(--display);font-size:24px;letter-spacing:-.02em;margin:2px 0 0;line-height:1.15}
+.drawer .body{overflow:auto;padding:16px 22px 40px}
+.drawer .x{margin-left:auto}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:2px 0 14px}
+.facts div{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:10px 12px}
+.facts b{display:block;font-family:var(--display);font-size:22px;letter-spacing:-.02em}
+.facts span{font-size:12px;color:var(--muted)}
+.drawer h3{font-size:14px;font-weight:600;margin:16px 0 6px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:none;place-items:center;padding:16px}
+.modal.on{display:grid}
+.modal .in{background:#0e1311;border:1px solid var(--line-2);border-radius:18px;max-width:820px;width:100%;max-height:90vh;overflow:auto;padding:20px 22px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#eef4f0;color:#06110c;padding:10px 16px;border-radius:12px;z-index:60;font-size:13.5px;font-weight:500;display:none;max-width:90vw;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+.loading{padding:80px 0;text-align:center;color:var(--muted)}
+@media (max-width:760px){.fbar,.banner{position:static}.fgrp>span{display:none}.hero{grid-template-columns:1fr}.topbar-in{flex-wrap:wrap;row-gap:8px}.topbar .nav{order:3;flex:1 1 100%}}
+</style>
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-in">
     <div class="brand"><span class="brand-mark"></span>OPPO CZ <small>Sales room</small></div>
-    <nav class="nav" id="nav">
-      <a href="#overview">Overview</a>
-      <a href="#race">Launch race</a>
-      <a href="#momentum">Momentum</a>
-      <a href="#channels">Channels</a>
-      <a href="#mix">Product mix</a>
-      <a href="#estore">E-store</a>
-      <a href="#notes">Notes</a>
+    <nav class="nav" id="tabs" aria-label="Sections">
+      <a data-t="overview" class="on">Overview</a>
+      <a data-t="runrates">Runrates</a>
+      <a data-t="partners">Partners</a>
+      <a data-t="eshop">E-shop</a>
+      <a data-t="promo">Promo</a>
+      <a data-t="data">Data &amp; uploads</a>
     </nav>
     <span class="chip"><span class="dot"></span><span id="freshness">Loading data</span></span>
-    <a class="xlink" href="/runrates">Runrates</a>
+    <a class="xlink" href="/launch" title="Find X10 launch tracker">X10 launch</a>
     <a class="logout" href="/api/logout">Log out</a>
   </div>
 </header>
 
-<main>
-  <!-- ============ OVERVIEW ============ -->
-  <section id="overview" class="hero">
-    <div class="reveal">
-      <h1>Launch tracker for the <em>Find X10 Series</em></h1>
-      <p class="lede" id="lede">&nbsp;</p>
-    </div>
-    <div class="hero-big reveal">
-      <div class="big-label"><span>Units sold to customers since open sales</span><span id="big-days"></span></div>
-      <div class="big-num"><span id="big-units" data-count>0</span><small>units</small></div>
-      <div class="big-sub" id="big-sub">&nbsp;</div>
-      <div class="spark" id="spark"></div>
-    </div>
-  </section>
+<div class="banner" id="banner" hidden>
+  <div class="in"><span>🟡</span><span id="bannerTxt"></span><span class="spacer"></span><button class="btn sm" id="bnReview">Review</button><button class="btn sm pri" id="bnPublish">Publish update</button><button class="btn sm" id="bnDiscard">Discard</button></div>
+</div>
 
-  <div class="kpis reveal" id="kpis">
-    <div class="kpi"><div class="k-label">Find X10 Pro Max</div><div class="k-val" id="k-pm">-</div><div class="k-note" id="k-pm-n">&nbsp;</div><div class="k-bar" id="k-pm-b"></div></div>
-    <div class="kpi"><div class="k-label">Sell-out value at RRP</div><div class="k-val" id="k-val">-</div><div class="k-note" id="k-val-n">&nbsp;</div></div>
-    <div class="kpi"><div class="k-label" id="k-vs-l">vs Find X9 Ultra</div><div class="k-val" id="k-vs">-</div><div class="k-note" id="k-vs-n">&nbsp;</div></div>
-    <div class="kpi"><div class="k-label">Current pace</div><div class="k-val" id="k-pace">-</div><div class="k-note" id="k-pace-n">&nbsp;</div></div>
-    <div class="kpi"><div class="k-label">Top channel</div><div class="k-val" id="k-top">-</div><div class="k-note" id="k-top-n">&nbsp;</div><div class="k-bar" id="k-top-b"></div></div>
+<div class="fbar" id="fbar" hidden>
+  <div class="in">
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search model, EAN, partner, order, week…  ( / )" autocomplete="off" aria-label="Search everything">
+      <div class="sugg" id="sugg" role="listbox"></div>
+    </div>
+    <div id="filters" style="display:contents"></div>
+    <span class="spacer"></span>
+    <button class="btn" id="dlBtn" title="Runrates workbook in the classic layout">Download Excel</button>
   </div>
+</div>
 
-  <!-- ============ RACE ============ -->
-  <section id="race" class="block">
-    <div class="sec-head reveal">
-      <div>
-        <h2 id="race-h">&nbsp;</h2>
-        <p>Cumulative units by day since sales opened. The X9 Ultra line is its pre-order launch in April and May, counted the same way across the same partners.</p>
-      </div>
-    </div>
-    <div class="grid g-main">
-      <div class="card reveal">
-        <div class="card-head">
-          <div><h3>Cumulative units, day by day</h3><p class="sub">Points mark the end of each reporting period</p></div>
-          <div class="legend"><span><i class="ln" style="background:var(--c-series)"></i>X10 Series</span><span><i class="ln" style="background:var(--accent)"></i>X10 Pro Max</span><span><i class="ln dash"></i>X9 Ultra</span></div>
-        </div>
-        <div class="chart" id="c-race" style="height:380px"></div>
-      </div>
-      <div class="insights" id="race-ins"></div>
-    </div>
-  </section>
+<main id="main">
+  <div class="loading" id="loading">Loading the latest data…</div>
 
-  <!-- ============ MOMENTUM ============ -->
-  <section id="momentum" class="block">
-    <div class="sec-head reveal">
+  <!-- ============ OVERVIEW ============ -->
+  <section class="panel on" id="p-overview">
+    <div class="hero">
       <div>
-        <h2 id="mom-h">&nbsp;</h2>
-        <p>Units per day, by channel. Multi-day reporting periods (weekends) are spread evenly over their days, so each bar shows a true daily pace.</p>
+        <h1 id="headline">&nbsp;</h1>
+        <p class="lede" id="lede">&nbsp;</p>
+      </div>
+      <div class="hero-big">
+        <div class="big-label"><span>Units sold to consumers</span><span id="bigWk"></span></div>
+        <div class="big-num"><span id="bigNum">0</span><small>units</small></div>
+        <div class="big-sub" id="bigSub">&nbsp;</div>
+        <div class="spark chart"><div class="ch" id="chSpark"></div></div>
       </div>
     </div>
-    <div class="grid g-main">
-      <div class="card reveal">
-        <div class="card-head">
-          <div><h3>Daily sales pace by channel</h3><p class="sub">Average units per day in each reporting period</p></div>
-          <div class="legend" id="leg-partners"></div>
-        </div>
-        <div class="chart" id="c-pace" style="height:340px"></div>
-      </div>
-      <div class="insights" id="mom-ins"></div>
-    </div>
-    <div class="card reveal" style="margin-top:16px">
-      <div class="card-head"><div><h3>Channel × period heatmap</h3><p class="sub">Units reported per period; colour shows units per day</p></div></div>
-      <div class="tbl-wrap"><table class="tbl heat" id="t-heat"></table></div>
-    </div>
-  </section>
-
-  <!-- ============ CHANNELS ============ -->
-  <section id="channels" class="block">
-    <div class="sec-head reveal">
-      <div>
-        <h2 id="ch-h">&nbsp;</h2>
-        <p>Share of units by partner, and how the channel mix moved against the Find X9 Ultra launch.</p>
-      </div>
-    </div>
-    <div class="grid g-2">
-      <div class="card reveal">
-        <div class="card-head"><div><h3>Units by channel</h3><p class="sub">Find X10 Series since open sales</p></div></div>
-        <div class="chart" id="c-partners"></div>
-      </div>
-      <div class="card reveal">
-        <div class="card-head">
-          <div><h3>Channel share: X9 Ultra → X10 Series</h3><p class="sub">Share of launch units, same partners</p></div>
-          <div class="legend"><span><i style="background:var(--c-x9);border-radius:50%"></i>X9 Ultra</span><span><i style="background:var(--accent);border-radius:50%"></i>X10 Series</span></div>
-        </div>
-        <div class="chart" id="c-dumbbell"></div>
-      </div>
-    </div>
-    <div class="grid g-3" style="margin-top:16px" id="ch-ins"></div>
-  </section>
-
-  <!-- ============ MIX ============ -->
-  <section id="mix" class="block">
-    <div class="sec-head reveal">
-      <div>
-        <h2 id="mix-h">&nbsp;</h2>
-        <p>Which model, memory and colour customers chose, how the mix shifted after launch week, and what it is worth at recommended retail price.</p>
-      </div>
-    </div>
-    <div class="card reveal">
-      <div class="card-head"><div><h3>Model split</h3><p class="sub">Share of all Find X10 Series units</p></div></div>
-      <div class="mixbar" id="mixbar"></div>
-      <div class="grid g-3" id="mix-cards"></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="card" style="margin-top:16px">
+      <div class="card-head"><div><h3>Weekly sell-out by partner</h3><p class="sub">Click a partner to focus on it, click a week to make it the as-of week.</p></div></div>
+      <div class="chart" style="height:400px"><div class="ch" id="chWeekly"></div></div>
     </div>
     <div class="grid g-2" style="margin-top:16px">
-      <div class="card reveal">
-        <div class="card-head">
-          <div><h3>Mix shift over time</h3><p class="sub">Share of each model in every reporting period</p></div>
-          <div class="legend" id="leg-groups"></div>
-        </div>
-        <div class="chart" id="c-shift" style="height:300px"></div>
-      </div>
-      <div class="card reveal">
-        <div class="card-head"><div><h3>Colour preference</h3><p class="sub">Split within each model</p></div></div>
-        <div class="colors" id="colors"></div>
-      </div>
-    </div>
-    <div class="card reveal" style="margin-top:16px">
-      <div class="card-head"><div><h3>Variant × channel</h3><p class="sub">Units since open sales; colour intensity follows units</p></div></div>
-      <div class="tbl-wrap"><table class="tbl heat" id="t-matrix"></table></div>
-    </div>
-  </section>
-
-  <!-- ============ E-STORE ============ -->
-  <section id="estore" class="block">
-    <div class="sec-head reveal">
-      <div>
-        <h2 id="es-h">&nbsp;</h2>
-        <p id="es-p">&nbsp;</p>
-      </div>
-    </div>
-    <div class="kpis reveal" id="es-kpis">
-      <div class="kpi"><div class="k-label">Revenue incl. VAT</div><div class="k-val" id="e-rev">-</div><div class="k-note" id="e-rev-n">&nbsp;</div></div>
-      <div class="kpi"><div class="k-label">Paid orders</div><div class="k-val" id="e-ord">-</div><div class="k-note" id="e-ord-n">&nbsp;</div></div>
-      <div class="kpi"><div class="k-label">Average order value</div><div class="k-val" id="e-aov">-</div><div class="k-note">incl. VAT</div></div>
-      <div class="kpi"><div class="k-label">Share of X10 Series sell-out</div><div class="k-val" id="e-share">-</div><div class="k-note" id="e-share-n">&nbsp;</div><div class="k-bar" id="e-share-b"></div></div>
-      <div class="kpi"><div class="k-label">Rezervace: deposit → purchase</div><div class="k-val" id="e-conv">-</div><div class="k-note" id="e-conv-n">&nbsp;</div></div>
-    </div>
-    <div class="grid g-main" style="margin-top:4px">
-      <div class="card reveal">
-        <div class="card-head">
-          <div><h3>Revenue since the e-store opened</h3><p class="sub">Running total incl. VAT, by the day each order was fully paid</p></div>
-          <div class="legend"><span><i class="ln" style="background:var(--accent)"></i>Revenue</span><span><i style="background:rgba(91,140,255,.75)"></i>Rezervace deposits per day</span></div>
-        </div>
-        <div class="chart" id="c-erev"></div>
-      </div>
-      <div class="card reveal">
-        <div class="card-head"><div><h3>Rezervace funnel</h3><p class="sub">Unique customers, tests excluded</p></div></div>
-        <div class="chart" id="c-funnel"></div>
-        <div class="insights" id="es-rez" style="margin-top:14px"></div>
-      </div>
+      <div class="card"><div class="card-head"><div><h3>Sell-out by series</h3><p class="sub" id="subSeries"></p></div></div><div class="chart" style="height:360px"><div class="ch" id="chSeries"></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>Channel stock by partner</h3><p class="sub" id="subStock"></p></div></div><div class="chart" style="height:360px"><div class="ch" id="chStock"></div></div></div>
     </div>
     <div class="grid g-2" style="margin-top:16px">
-      <div class="card reveal">
-        <div class="card-head"><div><h3>Revenue by product</h3><p class="sub">Incl. VAT, after discounts</p></div></div>
-        <div class="chart" id="c-eprod"></div>
-      </div>
-      <div class="card reveal">
-        <div class="card-head"><div><h3>E-store vs market mix</h3><p class="sub">Share of Find X10 Series units by model</p></div></div>
-        <div class="chart" id="c-emix"></div>
-        <p class="sub" id="es-mix-note" style="margin-top:10px">&nbsp;</p>
-      </div>
-    </div>
-    <div class="card reveal" style="margin-top:16px">
-      <details class="orders">
-        <summary>Show all e-store orders <span class="pill" id="es-count"></span></summary>
-        <div class="tbl-wrap"><table class="tbl" id="t-orders"></table></div>
-      </details>
+      <div class="card"><div class="card-head"><div><h3>Days of stock by model</h3><p class="sub" id="subDos"></p></div></div><div class="chart" style="height:440px"><div class="ch" id="chDos"></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>Sell-out heatmap</h3><p class="sub">Top models in the selected weeks. Click a cell for the model.</p></div></div><div class="chart" style="height:440px"><div class="ch" id="chHeat"></div></div></div>
     </div>
   </section>
 
-  <!-- ============ NOTES ============ -->
-  <section id="notes" class="block">
-    <div class="sec-head reveal"><div><h2>How the numbers are built</h2></div></div>
-    <div class="card reveal">
-      <div class="notes" id="notes-body">
-        <p><b>Partner sell-out.</b> Units come from the sales team's Open Sales workbook (sheet "X10 Series detail"), as reported by each partner per period. They are net of returns that partners reported. Totals are checked against the "X10 Series Total" sheet on every update: <span id="n-check"></span></p>
-        <p><b>Days since launch.</b> Day 1 is the first day of open sales (<span id="n-launch"></span> for X10, <span id="n-launch9"></span> for X9 Ultra). Periods that cover several days count at their last day. The X9 Ultra comparison uses its pre-order sell-out across the same partners. The OPPO e-store did not exist at that point.</p>
-        <p><b>Daily pace.</b> A period of several days is split evenly across its days. "Launch week" is days 1-7. The outlook simply extends the pace since launch week to day 30 and is not a forecast.</p>
-        <p><b>Value at RRP.</b> Units × recommended retail price incl. VAT (<span id="n-rrp"></span>). It is an indicator of retail value, not OPPO revenue: partner purchase prices and launch promotions differ.</p>
-        <p><b>E-store.</b> From the Mars order export. Counts orders that were paid and not cancelled, from launch on <span id="n-elaunch"></span>. Delivering, Pushed and Finished all count, because the delivery status in Mars is not updated. Revenue includes VAT, shipping and Rezervace deposits. Internal, HQ and test orders are left out. Refunded deposits are not revenue.</p>
-        <p><b>Reconciliation.</b> <span id="n-recon"></span></p>
-        <p><b>Privacy.</b> The dashboard holds no customer names or contact details. E-store customers are counted only as anonymous totals.</p>
-      </div>
+  <!-- ============ RUNRATES ============ -->
+  <section class="panel" id="p-runrates">
+    <div class="sec-head" style="margin-top:36px"><div><h2 id="rrHead">Runrates</h2><p id="rrSub"></p></div></div>
+    <div class="tools">
+      <div class="seg" id="rrGroup"><button data-g="model" class="on">By model</button><button data-g="partner">Model × partner</button><button data-g="series">By series</button></div>
+      <div class="seg" id="rrShow"><button data-s="all" class="on">All</button><button data-s="selling">Selling</button><button data-s="stock">With stock</button><button data-s="risk">Low cover</button></div>
+      <span class="muted" id="rrCount" style="font-size:12.5px"></span><span class="spacer"></span>
+      <button class="btn sm" id="copyBtn">Copy table</button>
     </div>
-    <footer><span id="foot-l"></span><span>Internal · OPPO Czech Republic · do not forward</span></footer>
+    <div class="card" style="padding:8px 14px"><div class="tw" id="rrTable"></div></div>
+  </section>
+
+  <!-- ============ PARTNERS ============ -->
+  <section class="panel" id="p-partners">
+    <div class="sec-head" style="margin-top:36px"><div><h2 id="ptHead">Partners</h2><p>Retail, operators and the e-shop report sell-out. IRD and Setos report sell-through to resellers. Click a partner to focus everything on it.</p></div></div>
+    <div class="card" style="padding:8px 14px"><div class="tbl-wrap" id="ptTable"></div></div>
+    <div class="grid g-2" style="margin-top:16px">
+      <div class="card"><div class="card-head"><div><h3>Distributor sell-through</h3><p class="sub">Units IRD and Setos moved to resellers each week.</p></div></div><div class="chart" style="height:320px"><div class="ch" id="chDist"></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>Partner × week</h3><p class="sub">Units per reporting week; a dash means no report.</p></div></div><div class="tbl-wrap" id="ptWeeks"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><div><h3>IRD sell-through by customer</h3><p class="sub" id="irdSub"></p></div></div><div class="tbl-wrap" id="irdTable"></div></div>
+  </section>
+
+  <!-- ============ E-SHOP ============ -->
+  <section class="panel" id="p-eshop">
+    <div class="sec-head" style="margin-top:36px"><div><h2 id="esHead">E-shop</h2><p id="esSub"></p></div></div>
+    <div class="kpis" id="esKpis"></div>
+    <div class="grid g-2" style="margin-top:16px">
+      <div class="card"><div class="card-head"><div><h3>Revenue by week</h3><p class="sub">Paid, not cancelled orders, CZK incl. VAT after discounts.</p></div></div><div class="chart" style="height:280px"><div class="ch" id="chEsRev"></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>Top products</h3><p class="sub">Units in the selected weeks.</p></div></div><div class="chart" style="height:280px"><div class="ch" id="chEsTop"></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>Payment methods</h3><p class="sub">Orders in the selected weeks.</p></div></div><div class="chart" style="height:240px"><div class="ch" id="chEsPay"></div></div></div>
+      <div class="card"><div class="card-head"><div><h3>Regions</h3><p class="sub">Orders by province in the selected weeks.</p></div></div><div class="chart" style="height:240px"><div class="ch" id="chEsReg"></div></div></div>
+    </div>
+    <div class="card" style="margin-top:16px;padding:8px 14px"><div class="tools" style="margin:10px 0"><h3 style="margin:0">Orders</h3><span class="muted" id="esCount" style="font-size:12.5px"></span></div><div class="tw" id="esOrders"></div></div>
+  </section>
+
+  <!-- ============ PROMO ============ -->
+  <section class="panel" id="p-promo">
+    <div class="sec-head" style="margin-top:36px"><div><h2>Promo tracker</h2><p id="prSub"></p></div></div>
+    <div class="card" style="padding:8px 14px"><div class="tbl-wrap" id="prTable"></div></div>
+  </section>
+
+  <!-- ============ DATA & UPLOADS ============ -->
+  <section class="panel" id="p-data">
+    <div class="sec-head" style="margin-top:36px"><div><h2>Data &amp; uploads</h2><p>Drop the week's partner reports and the e-shop export here. They are cleaned in your browser, you check the preview, and one click publishes the update for everyone. Every update is kept, so any of them can be rolled back.</p></div></div>
+    <div class="card upl">
+      <div class="card-head"><div><h3>Update the data</h3><p class="sub" id="uplSub">Your name goes into the update history.</p></div></div>
+      <div class="row2">
+        <label class="f">Your name<input id="uName" autocomplete="name" placeholder="e.g. Matyáš"></label>
+        <label class="f" id="uKeyL">Upload password<input id="uKey" type="password" autocomplete="current-password"></label>
+      </div>
+      <div class="drop" id="drop" tabindex="0" role="button"><b>Drop files here</b> or click to choose<br><span class="muted" style="font-size:12.5px">IRD, Setos + iSpace, Mobil Pohotovost, Hurá Mobil, Fast, O2, Alza, e-shop orders and e-shop stock (Depoto), promotion plan, or the Runrates workbook for history. Orange is typed in below from its screenshot</span></div>
+      <input type="file" id="fileIn" multiple hidden accept=".xlsx,.xls,.xlsm,.csv,.txt">
+      <div class="files" id="fileList"></div>
+      <div id="changes"></div>
+      <div class="tools" style="margin:14px 0 0" id="uplActions" hidden><button class="btn pri" id="pubBtn">Publish update</button><button class="btn" id="discBtn">Discard</button><span class="muted" id="pubMsg" style="font-size:12.5px"></span></div>
+    </div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><div><h3>Report coverage</h3><p class="sub">Which partner reported which week. Filled = sell-out or sell-through and stock, light = only one of them.</p></div></div><div class="tbl-wrap" id="covTable"></div></div>
+    <div class="card" id="unmBox" style="margin-top:16px" hidden><div class="card-head"><div><h3>Products to pair</h3><p class="sub">These names didn't match a known product. Pair them once; it applies to past and future weeks after you publish.</p></div></div><div class="tbl-wrap" id="unmTable"></div></div>
+    <div class="card" id="rrpBox" style="margin-top:16px"><div class="card-head"><div><h3>Official prices from oppo.com</h3><p class="sub" id="rrpSub"></p></div><button class="btn sm" id="rrpBtn">Refresh now</button></div><div class="tbl-wrap" id="rrpTable"></div><div id="rrpChanges"></div></div>
+    <div class="card" id="newBox" style="margin-top:16px" hidden><div class="card-head"><div><h3>New products</h3><p class="sub">EANs that weren't in the Runrates mapping. They are counted under their own name and category.</p></div></div><div class="tbl-wrap" id="newTable"></div></div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><div><h3>Update history</h3><p class="sub">The last 30 published versions. Restoring one publishes it again as a new version.</p></div></div><div class="tbl-wrap" id="histTable"></div></div>
+    <details class="box" id="exBox"><summary id="exSum">Rows left out during cleaning</summary><div class="tbl-wrap" id="exTable" style="margin-top:10px"></div></details>
+    <details class="box" id="manBox"><summary>Type in a partner's week by hand (Orange sends a screenshot)</summary>
+      <div class="man">
+        <div>
+          <div class="row2" style="margin-top:12px"><label class="f">Partner<select id="mPartner"></select></label><label class="f">Week<select id="mWeek"></select></label></div>
+          <div class="tbl-wrap" id="manGrid" style="margin-top:12px"></div>
+          <div class="tools" style="margin:10px 0 0"><input id="mProd" class="minput" list="prodList" placeholder="Add another product: model or EAN"><button class="btn sm" id="mAddProd">Add product</button></div>
+          <datalist id="prodList"></datalist>
+          <p style="margin:12px 0 0"><button class="btn" id="mAdd">Add to the update</button> <span class="muted" id="mMsg" style="font-size:12.5px"></span></p>
+        </div>
+        <div class="shot" id="shot" tabindex="0">Paste the screenshot here (Ctrl+V / ⌘V) or drop the image, so it sits next to the numbers while you type. It is not uploaded anywhere.</div>
+      </div>
+    </details>
+    <details class="box"><summary>Cleaning rules (shared by the whole team)</summary>
+      <div class="row2" style="margin-top:12px">
+        <label class="f">iSpace: leave out B2B customers containing<input id="sIsp"></label>
+        <label class="f">Mobil Pohotovost: leave out items containing<input id="sMp"></label>
+        <label class="f">Hurá Mobil: leave out product codes ending with<input id="sHura"></label>
+        <label class="f">E-shop: internal e-mail domains<input id="sDom"></label>
+        <label class="f">Low cover below (days)<input id="sLow" type="number"></label>
+        <label class="f">Overstock above (days)<input id="sHigh" type="number"></label>
+      </div>
+      <p style="margin:12px 0 0"><button class="btn" id="sSave">Apply to the update</button></p>
+    </details>
+    <footer><span id="footL"></span><span>Internal · OPPO Czech Republic · do not forward</span></footer>
   </section>
 </main>
 
-<div id="tip"></div>
-<script src="/vendor/d3.min.js"></script>
-<script src="/app.js"></script>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <header><div><div class="muted" id="dwMeta" style="font-size:12.5px"></div><h2 id="dwTitle"></h2></div><button class="btn x" id="dwClose">Close</button></header>
+  <div class="body" id="dwBody"></div>
+</aside>
+<div class="modal" id="mapper"><div class="in" id="mapperIn"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/vendor/xlsx.full.min.js"></script>
+<script src="/vendor/echarts.min.js"></script>
+<script src="/runrates.js"></script>
 </body>
 </html>

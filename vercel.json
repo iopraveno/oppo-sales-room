@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
   "cleanUrls": true,
+  "redirects": [{ "source": "/runrates", "destination": "/", "permanent": false }],
   "crons": [{ "path": "/api/prices", "schedule": "17 4 * * 1" }],
   "headers": [
     {

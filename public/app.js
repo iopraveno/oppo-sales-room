@@ -863,7 +863,7 @@
   }
 
   fetch('/data/sales.json', { credentials: 'same-origin', cache: 'no-store' })
-    .then((r) => { if (r.status === 401) { location.href = '/login'; throw new Error('auth'); } return r.json(); })
+    .then((r) => { if (r.status === 401) { location.href = '/login?next=/launch'; throw new Error('auth'); } return r.json(); })
     .then((D) => {
       const M = analyse(D);
       renderOverview(M); renderRace(M); renderMomentum(M); renderChannels(M); renderMix(M); renderEstore(M); renderNotes(M);
