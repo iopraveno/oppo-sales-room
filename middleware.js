@@ -18,6 +18,9 @@ export default async function middleware(request) {
   if (got && safeEqual(got, await sessionToken(password))) return next();
 
   const url = new URL(request.url);
+  // The weekly Vercel cron that refreshes the official prices has no session; it carries CRON_SECRET instead.
+  const cron = process.env.CRON_SECRET;
+  if (cron && url.pathname === '/api/prices' && safeEqual(request.headers.get('authorization') || '', `Bearer ${cron}`)) return next();
   if (url.pathname.startsWith('/data/') || url.pathname.startsWith('/api/')) {
     return new Response('Unauthorized', { status: 401, headers: { 'cache-control': 'no-store' } });
   }
