@@ -5,11 +5,12 @@
 //   POST /api/pricewatch {op:'link', shop, ean, url | none}  -> set, clear or mark "not sold" by hand
 //   POST /api/pricewatch {op:'links', items}    -> add links paired in the dashboard
 //   POST /api/pricewatch {op:'dismiss', shop, url}  -> forget a found page that isn't ours
-//   POST /api/pricewatch {op:'products', items, hash}  -> the EANs we sell (so pages can be paired by EAN)
+//   POST /api/pricewatch {op:'products', items, watch, hash}  -> the EANs we sell (pages are paired by EAN) and the ones to watch
+// Shops that can't be read directly (Alza) and products without a link get their offer from Zboží.cz.
 //   GET  with "Authorization: Bearer <CRON_SECRET>" -> the daily run (Vercel cron)
 import { storeReady, readBytes, writeBytes } from '../lib/runrates-store.js';
 import { refresh as refreshStore, readSaved as readStore, seed as storeSeed } from '../lib/oppo-prices-store.js';
-import { SHOPS, OPPO, shopById, ownsUrl, discoverShop, checkPages } from '../lib/pricewatch.js';
+import { SHOPS, OPPO, ZBOZI, shopById, ownsUrl, discoverShop, checkPages, zboziFind, zboziPage, pool } from '../lib/pricewatch.js';
 import { isCron } from './prices.js';
 
 const FILE = 'runrates/pricewatch.json';
@@ -19,7 +20,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
 
-const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], productsHash: '', seen: {}, ignored: {}, rot: 0, running: null });
+const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], productsHash: '', comp: {}, compx: {}, compAt: null, seen: {}, ignored: {}, rot: 0, running: null });
 async function load() {
   const b = await readBytes(FILE);
   if (!b) return blank();
@@ -31,7 +32,7 @@ async function mutate(fn) { const st = await load(); const r = await fn(st); awa
 
 function publicState(st, extra = {}) {
   const { seen, ignored, ...rest } = st;
-  return { ...rest, shopList: [...SHOPS, OPPO].map(({ id, name, partner, domain }) => ({ id, name, partner, domain })), ...extra };
+  return { ...rest, shopList: [...SHOPS, OPPO, ZBOZI].map(({ id, name, partner, domain }) => ({ id, name, partner, domain })), ...extra };
 }
 
 function record(st, key, r, at) {
@@ -40,11 +41,15 @@ function record(st, key, r, at) {
   if (r.err) { st.latest[key] = { ...prev, err: r.err, tried: at, blocked: r.blocked || undefined, gone: r.gone || undefined }; return; }
   const { all, skipped, ...keep } = r;
   st.latest[key] = { ...keep, at, tried: at };
+  pushHist(st, key, r.price, r.avail, day);
+}
+// one point per change (and at most one per day): [day, price, in stock 1/0/null]
+function pushHist(st, key, price, avail, day) {
   const h = st.history[key] || (st.history[key] = []);
-  const a = r.avail === 'in' ? 1 : r.avail ? 0 : null;
+  const a = avail === 'in' ? 1 : avail ? 0 : null;
   const last = h[h.length - 1];
-  if (last && last[1] === r.price && last[2] === a) return;
-  if (last && last[0] === day) h[h.length - 1] = [day, r.price, a]; else h.push([day, r.price, a]);
+  if (last && last[1] === price && last[2] === a) return;
+  if (last && last[0] === day) h[h.length - 1] = [day, price, a]; else h.push([day, price, a]);
   if (h.length > HIST) h.splice(0, h.length - HIST);
 }
 
@@ -140,6 +145,66 @@ async function runDiscover(shop, { deadline, by = '' }) {
   });
 }
 
+// Zboží.cz: every watched EAN once a day (search once, then its product page), then one page per storage
+// version of the same model that we don't sell (e.g. 256 GB when we sell 512 GB).
+const COMP_FRESH = 20 * 3600e3;
+const NONE_RETRY = 3 * 864e5;
+const slugOf = (u) => { try { return new URL(u).pathname; } catch { return ''; } };
+async function runCompare({ deadline, force = false }) {
+  const st0 = await load();
+  const ids = [...new Set((st0.watch?.length ? st0.watch : (st0.products || []).map((p) => p.ean)).filter((e) => /^\d{8,14}$/.test(e)))];
+  const tried = (e) => Date.parse(st0.comp?.[e]?.tried || 0) || 0;
+  const due = (e) => force || Date.now() - tried(e) > (st0.comp?.[e]?.none ? NONE_RETRY : COMP_FRESH);
+  const todo = ids.filter(due).sort((a, b) => tried(a) - tried(b));
+  const res = {};
+  let blocked = 0;
+  await pool(todo, 3, async (ean) => {
+    if (blocked >= 2) return;
+    const prev = st0.comp?.[ean];
+    let url = prev?.url && !prev.gone ? prev.url : null;
+    if (!url) {
+      const f = await zboziFind(ean);
+      if (f.blocked) { blocked++; res[ean] = { err: f.err, blocked: true }; return; }
+      if (f.err || f.none) { res[ean] = f.none ? { none: true } : { err: f.err }; return; }
+      url = f.url;
+    }
+    const p = await zboziPage(url);
+    if (p.blocked) blocked++;
+    res[ean] = p.err ? { err: p.err, gone: p.gone || undefined, url: p.gone ? undefined : url } : p;
+  }, deadline - 6000);
+  // storage versions we don't sell: one page per model and storage, the version with the most offers
+  const merged = { ...(st0.comp || {}), ...res };
+  const ours = new Map();
+  for (const c of Object.values(merged)) { if (!c?.url || !c.variants) continue; const sel = c.variants.find((v) => v.url === c.url) || c.variants.find((v) => v.selected); const k = slugOf(c.url); if (!ours.has(k)) ours.set(k, new Set()); if (sel?.rom) ours.get(k).add(sel.rom); }
+  const want = new Map();
+  for (const c of Object.values(merged)) {
+    if (!c?.variants) continue;
+    const k = slugOf(c.url);
+    for (const v of c.variants) { if (!v.rom || ours.get(k)?.has(v.rom)) continue; const key = `${k}|${v.rom}`; const cur = want.get(key); if (!cur || v.offers > cur.offers) want.set(key, v); }
+  }
+  const resx = {};
+  const xdue = [...want].filter(([key]) => force || Date.now() - (Date.parse(st0.compx?.[key]?.tried || 0) || 0) > COMP_FRESH);
+  await pool(xdue, 3, async ([key, v]) => {
+    if (blocked >= 2 || Date.now() > deadline - 3000) return;
+    const p = await zboziPage(v.url);
+    resx[key] = p.err ? { err: p.err, url: v.url, rom: v.rom } : { ...p, rom: v.rom, variant: v.name };
+  }, deadline - 2000);
+  const at = new Date().toISOString();
+  return mutate((st) => {
+    st.comp = st.comp || {}; st.compx = st.compx || {};
+    for (const [e, r] of Object.entries(res)) st.comp[e] = r.err && st.comp[e]?.offers && !r.gone ? { ...st.comp[e], err: r.err, tried: at } : { ...r, at: r.err ? st.comp[e]?.at : at, tried: at };
+    for (const [k, r] of Object.entries(resx)) st.compx[k] = r.err && st.compx[k]?.offers ? { ...st.compx[k], err: r.err, tried: at } : { ...r, at: r.err ? st.compx[k]?.at : at, tried: at };
+    // price history of the shops' offers on Zboží.cz, so Alza gets a history too
+    for (const [src, r] of [...Object.entries(res), ...Object.entries(resx)]) for (const o of r.offers || []) if (o.shop) pushHist(st, `z|${o.shop}|${src}`, o.price, o.avail, at.slice(0, 10));
+    for (const k of Object.keys(st.compx)) if (!want.has(k) && Date.now() - (Date.parse(st.compx[k].tried || 0) || 0) > 7 * 864e5) delete st.compx[k];
+    const okN = Object.values(res).filter((r) => r.offers).length;
+    st.shops.zbozi = { ...(st.shops.zbozi || {}), status: blocked >= 2 ? 'blocked' : okN || !todo.length ? 'ok' : (st.shops.zbozi?.status || 'new'), checkedAt: todo.length ? at : st.shops.zbozi?.checkedAt, found: Object.values(st.comp).filter((c) => c.offers).length };
+    if (todo.length) st.compAt = at;
+    st.running = null;
+    return { st, left: todo.filter((e) => !res[e]).length + xdue.filter(([k]) => !resx[k]).length, done: Object.keys(res).length + Object.keys(resx).length };
+  });
+}
+
 async function lock(op) {
   return mutate((st) => {
     if (st.running && Date.now() - Date.parse(st.running.at) < 65000) return { busy: st.running };
@@ -157,7 +222,8 @@ export async function GET(request) {
   const deadline = t0 + BUDGET_MS;
   await lock('daily check');
   try {
-    const c = await runCheck({ deadline: deadline - 14000, by: 'daily check' });
+    const c = await runCheck({ deadline: deadline - 30000, by: 'daily check' });
+    const z = await runCompare({ deadline: deadline - 12000 });
     let d = null;
     if (Date.now() < deadline - 12000) {
       const st = await load();
@@ -166,7 +232,7 @@ export async function GET(request) {
       d = await runDiscover(shop, { deadline, by: 'daily check' });
       d = { shop: shop.id, found: d.found, added: d.added };
     }
-    return json({ ok: true, checked: c.checked, left: c.left, discovered: d });
+    return json({ ok: true, checked: c.checked, left: c.left, zbozi: { done: z.done, left: z.left }, discovered: d });
   } catch (e) {
     await unlock();
     return json({ error: String(e.message || e) }, 500);
@@ -174,6 +240,7 @@ export async function GET(request) {
 }
 
 const EAN_RE = /^\d{8,14}$/;
+const ID_RE = /^(?:\d{8,14}|x-[a-z0-9-]{2,80})$/;
 export async function POST(request) {
   if (!storeReady()) return json({ error: 'No Blob store is connected to this Vercel project yet.' }, 503);
   let by = '';
@@ -190,8 +257,9 @@ export async function POST(request) {
     if (l.busy) return json(publicState(await load(), { busy: l.busy }), 409);
     try {
       if (op === 'check') {
-        const r = await runCheck({ deadline, by, refresh: !body.continue });
-        return json(publicState(r.st, { left: r.left, checked: r.checked }));
+        const r = await runCheck({ deadline: deadline - 22000, by, refresh: !body.continue });
+        const z = await runCompare({ deadline });
+        return json(publicState(z.st, { left: r.left + z.left, checked: r.checked, compared: z.done }));
       }
       const r = await runDiscover(shop, { deadline: deadline - 12000, by });
       // read the pages that were just paired by name/EAN in earlier runs but never checked
@@ -202,15 +270,16 @@ export async function POST(request) {
   if (op === 'link') {
     const shop = shopById(String(body.shop || ''));
     const ean = String(body.ean || '');
-    if (!shop || shop.id === 'oppo' || !EAN_RE.test(ean)) return json({ error: 'Unknown shop or product.' }, 400);
+    if (!shop || shop.id === 'oppo' || shop.id === 'zbozi' || !ID_RE.test(ean)) return json({ error: 'Unknown shop or product.' }, 400);
     const key = `${shop.id}|${ean}`;
     const url = String(body.url || '').trim();
     if (url && !ownsUrl(shop, url)) return json({ error: `That link isn't on ${shop.domain}.` }, 400);
     const at = new Date().toISOString();
     await mutate((st) => {
+      const name = String(body.name || '').slice(0, 140) || undefined;
       if (body.none) st.links[key] = { none: true, at, by: by || undefined };
       else if (!url) { delete st.links[key]; delete st.latest[key]; }
-      else st.links[key] = { url, src: 'manual', at, by: by || undefined };
+      else st.links[key] = { url, src: 'manual', at, by: by || undefined, name };
       if (url) st.candidates[shop.id] = (st.candidates[shop.id] || []).filter((c) => c.url !== url);
     });
     if (!url) return json(publicState(await load()));
@@ -227,10 +296,10 @@ export async function POST(request) {
         const shop = shopById(String(it?.shop || ''));
         const ean = String(it?.ean || '');
         const url = String(it?.url || '').trim();
-        if (!shop || shop.id === 'oppo' || !EAN_RE.test(ean) || !ownsUrl(shop, url)) continue;
+        if (!shop || shop.id === 'oppo' || shop.id === 'zbozi' || !ID_RE.test(ean) || !ownsUrl(shop, url)) continue;
         const key = `${shop.id}|${ean}`;
         if (st.links[key]) continue;
-        st.links[key] = { url, src: 'match', at, by: by || undefined };
+        st.links[key] = { url, src: it.src === 'new' ? 'new' : 'match', at, by: by || undefined, name: String(it.name || '').slice(0, 140) || undefined };
         st.candidates[shop.id] = (st.candidates[shop.id] || []).filter((c) => c.url !== url);
         ks.add(key);
       }
@@ -255,7 +324,8 @@ export async function POST(request) {
   if (op === 'products') {
     const items = (Array.isArray(body.items) ? body.items : []).filter((p) => EAN_RE.test(String(p?.ean || ''))).slice(0, 1000)
       .map((p) => ({ ean: String(p.ean), name: String(p.name || '').slice(0, 120) }));
-    const st = await mutate((s) => { s.products = items; s.productsHash = String(body.hash || '').slice(0, 64); });
+    const watch = (Array.isArray(body.watch) ? body.watch : []).map(String).filter((e) => EAN_RE.test(e)).slice(0, 400);
+    const st = await mutate((s) => { s.products = items; s.watch = watch; s.productsHash = String(body.hash || '').slice(0, 64); });
     return json(publicState(st));
   }
 
