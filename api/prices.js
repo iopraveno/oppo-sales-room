@@ -6,6 +6,10 @@
 import { safeEqual } from '../lib/auth.js';
 import { readBytes, writeBytes, storeReady } from '../lib/runrates-store.js';
 import { fetchStorePrices, STORE_URL } from '../lib/oppo-prices.js';
+import SEED from '../lib/oppo-prices-seed.js';
+
+// Prices read from the store on 8 Dec 2026, used until the first successful refresh.
+const seed = async () => structuredClone(SEED);
 
 const FILE = 'runrates/prices.json';
 const KEEP_CHANGES = 300;
@@ -28,9 +32,17 @@ async function readSaved() {
 }
 
 async function refresh(by) {
-  const prev = await readSaved();
-  if (prev?.fetchedAt && Date.now() - Date.parse(prev.fetchedAt) < MIN_GAP_MS) return { ...prev, fresh: true };
-  const items = await fetchStorePrices();
+  const saved = await readSaved();
+  const prev = saved || await seed();
+  if (saved?.fetchedAt && Date.now() - Date.parse(saved.fetchedAt) < MIN_GAP_MS) return { ...saved, fresh: true };
+  let items;
+  try { items = await fetchStorePrices(); }
+  catch (e) {
+    // keep the last good prices and remember why this read failed, so the page can say so
+    const msg = String(e.message || e);
+    await writeBytes(FILE, Buffer.from(JSON.stringify({ ...prev, lastError: msg, lastTryAt: new Date().toISOString() })), 'application/json');
+    throw new Error(msg);
+  }
   const at = new Date().toISOString();
   const old = new Map((prev?.items || []).map((i) => [i.code, i]));
   const changes = [];
@@ -40,9 +52,9 @@ async function refresh(by) {
     for (const f of ['rrp', 'price']) if (o[f] !== i[f]) changes.push({ at, code: i.code, name: i.name, field: f, from: o[f], to: i[f] });
   }
   for (const [code, o] of old) if (!items.some((i) => i.code === code)) changes.push({ at, code, name: o.name, field: 'gone', from: o.rrp, to: null });
-  const saved = { source: STORE_URL, fetchedAt: at, by, items, changes: [...changes, ...(prev?.changes || [])].slice(0, KEEP_CHANGES) };
-  await writeBytes(FILE, Buffer.from(JSON.stringify(saved)), 'application/json');
-  return saved;
+  const out = { source: STORE_URL, fetchedAt: at, by, items, changes: [...changes, ...(prev?.changes || [])].slice(0, KEEP_CHANGES) };
+  await writeBytes(FILE, Buffer.from(JSON.stringify(out)), 'application/json');
+  return out;
 }
 
 export async function GET(request) {
@@ -51,7 +63,7 @@ export async function GET(request) {
     try { const s = await refresh('weekly schedule'); return json({ ok: true, items: s.items.length, changes: s.changes.filter((c) => c.at === s.fetchedAt).length }); }
     catch (e) { return json({ error: String(e.message || e) }, 502); }
   }
-  return json((await readSaved()) || { items: [], changes: [], fetchedAt: null, source: STORE_URL });
+  return json((await readSaved()) || await seed());
 }
 
 export async function POST(request) {
