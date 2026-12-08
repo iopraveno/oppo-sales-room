@@ -100,6 +100,33 @@
 .more{margin-top:12px}
 .sw2{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:0}
 
+/* price checker */
+.pwshops{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:10px;margin-bottom:16px}
+@media(max-width:760px){.pwshops{grid-template-columns:1fr 1fr;gap:8px}.pws{padding:9px 10px}}
+.pws{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:11px 13px;display:grid;gap:5px;align-content:start;font-size:13px}
+.pws .t{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pws .t i{width:10px;height:10px;border-radius:3px}
+.pws small{color:var(--muted);font-size:12px;line-height:1.4}.pws .btn{justify-self:start;margin-top:2px}
+.pwt td.c,.pwa td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pwt th.r{white-space:nowrap}
+.pwt td.c .d,.pwa .d{display:block;font-size:11.5px;font-weight:600}
+.pwa .d{display:inline}
+.d.lo{color:#ffb38a}.d.hi{color:#8cc4ff}.d.eq{color:var(--muted);font-weight:400}
+.pwt td.c .st{display:block;font-size:11px;color:#ffb3b3}.pwt td.c .st.muted{color:var(--muted)}
+.pwt td.c.stale{opacity:.55}
+.pwt td.c .add{display:inline-block;width:22px;text-align:center;border-radius:6px;opacity:.5}
+.pwt tr.cl:hover td.c .add{opacity:1;background:var(--panel-2)}
+.pwt tr.open td{background:rgba(52,232,158,.05)}
+.pwt tr.pwdet td{padding:14px 12px 18px;background:rgba(255,255,255,.015);cursor:default}
+.pwdet .in{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;white-space:normal}
+@media(max-width:900px){.pwdet .in{grid-template-columns:1fr}}
+.pwed{border-top:1px solid var(--line);padding:9px 0}.pwed:first-child{border-top:0;padding-top:0}
+.pwed .h{display:flex;gap:6px;align-items:center;font-size:13px}
+.pwv{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin:5px 0 0 16px}
+.pwv a{color:var(--fg-2);max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pwadd{display:flex;gap:6px;margin:6px 0 0 16px;flex-wrap:wrap}
+.pwadd input{flex:1 1 220px;min-height:32px;border-radius:9px;border:1px solid var(--line-2);background:rgba(255,255,255,.04);color:var(--fg);padding:0 10px;font:inherit;font-size:12.5px}
+.nbadge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#ff9f6b;color:#1a0d05;font-size:11px;font-weight:700;margin-left:6px;text-align:center;line-height:18px;vertical-align:1px}
+
 /* data & uploads */
 .upl{border-color:rgba(52,232,158,.3);background:linear-gradient(150deg,rgba(52,232,158,.08),rgba(255,255,255,.015) 50%)}
 .drop{border:1.5px dashed rgba(52,232,158,.4);border-radius:16px;padding:22px;text-align:center;color:var(--fg-2);cursor:pointer;transition:background .2s,border-color .2s;margin-top:14px}
@@ -160,12 +187,13 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
     <div class="brand"><span class="brand-mark"></span>OPPO CZ <small>Sales room</small></div>
     <nav class="nav" id="tabs" aria-label="Sections">
       <a data-t="overview" class="on">Overview</a>
-      <a data-t="compare">Compare weeks</a>
+      <a data-t="compare">Compare</a>
       <a data-t="runrates">Runrates</a>
       <a data-t="partners">Partners</a>
       <a data-t="eshop">E-shop</a>
       <a data-t="promo">Promo</a>
-      <a data-t="data">Data &amp; uploads</a>
+      <a data-t="prices">Prices</a>
+      <a data-t="data">Data</a>
     </nav>
     <span class="chip"><span class="dot"></span><span id="freshness">Loading data</span></span>
     <a class="xlink" href="/launch" title="Find X10 launch tracker">X10 launch</a>
@@ -312,6 +340,29 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
   <section class="panel" id="p-promo">
     <div class="sec-head" style="margin-top:36px"><div><h2>Promo tracker</h2><p id="prSub"></p></div></div>
     <div class="card" style="padding:8px 14px"><div class="tbl-wrap" id="prTable"></div></div>
+  </section>
+
+  <!-- ============ PRICES ============ -->
+  <section class="panel" id="p-prices">
+    <div class="sec-head" style="margin-top:36px"><div><h2>Price checker</h2><p id="pwSub"></p></div>
+      <div class="tools" style="margin:0"><span class="muted" id="pwProg" style="font-size:12.5px"></span><button class="btn" id="pwFind">Find product pages</button><button class="btn pri" id="pwCheck">Check now</button></div></div>
+    <div class="pwshops" id="pwShops"></div>
+    <div class="grid g-2">
+      <div class="card"><div class="card-head"><div><h3>Price differs from the e-shop <span class="muted" id="pwDiffN"></span></h3><p class="sub">Cheapest first. Orange = below the OPPO e-shop, blue = above.</p></div>
+        <select class="sel" id="pwTol" title="Ignore small differences"><option value="0">Any difference</option><option value="1">1 % or more</option><option value="3">3 % or more</option><option value="5">5 % or more</option></select></div><div class="tw" id="pwDiff" style="max-height:420px"></div></div>
+      <div class="card"><div class="card-head"><div><h3>Out of stock <span class="muted" id="pwOutN"></span></h3><p class="sub">Linked products a shop (or the OPPO e-shop) doesn't have in stock right now.</p></div></div><div class="tw" id="pwOut" style="max-height:420px"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px;padding:8px 14px">
+      <div class="tools" style="margin:10px 0">
+        <h3 style="margin:0 6px 0 0">All products</h3>
+        <div class="seg sm" id="pwCat"><button data-c="all" class="on">All</button><button data-c="Phone">Phones</button><button data-c="Tablet">Tablets</button><button data-c="Audio">Audio</button><button data-c="Watch">Watch</button><button data-c="ACC">Accessories</button></div>
+        <button class="fchip" id="pwOnly">Only with alerts</button>
+        <input class="minput" id="pwQ" placeholder="Search a product or EAN" style="max-width:240px">
+        <span class="muted" style="font-size:12.5px">Click a product to see its pages, add a missing link and the price history.</span>
+      </div>
+      <div class="tw" id="pwTable"></div>
+    </div>
+    <div class="card" id="pwCandBox" style="margin-top:16px" hidden><div class="card-head"><div><h3>Pages to pair</h3><p class="sub">OPPO product pages found on the shops that didn't match one of our products by EAN. Pair each with the right product once, or mark it as not ours.</p></div></div><div class="tbl-wrap" id="pwCand"></div></div>
   </section>
 
   <!-- ============ DATA & UPLOADS ============ -->

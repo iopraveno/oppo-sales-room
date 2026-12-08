@@ -522,7 +522,7 @@ const colL=n=>{let s='';n++;while(n>0){const m=(n-1)%26;s=String.fromCharCode(65
 /* ================= rendering ================= */
 function render(){
   const has=S.facts.size>0;
-  $('#loading').hidden=true;$('#fbar').hidden=!has;$('#fbar2').hidden=!has;
+  $('#loading').hidden=true;$('#fbar').hidden=!has||S.tab==='prices';$('#fbar2').hidden=!has||S.tab==='prices';
   if(!has&&S.tab!=='data')S.tab='data';
   document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p-'+S.tab));
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.t===S.tab));
@@ -531,7 +531,7 @@ function render(){
     $('#bannerTxt').innerHTML=`<b>Preview.</b> ${n?`${n} file${n>1?'s':''}`:'Changes'} not published yet${wk.length?` · ${esc(wk.join(', '))}`:''}. Everyone else still sees the published data.`}
   renderFresh();
   if(has){syncRange();eligible();renderFilters()}
-  ({overview:renderOverview,compare:renderCompare,runrates:renderRunrates,partners:renderPartners,eshop:renderEshop,promo:renderPromo,data:renderData})[S.tab]();
+  ({overview:renderOverview,compare:renderCompare,runrates:renderRunrates,partners:renderPartners,eshop:renderEshop,promo:renderPromo,prices:renderPW,data:renderData})[S.tab]();
   layoutSticky();if(has)writeHash();
 }
 function renderFresh(){
@@ -542,7 +542,7 @@ function renderFresh(){
 }
 function layoutSticky(){const tb=document.querySelector('.topbar').offsetHeight;const bn=$('#banner');bn.style.top=tb+'px';$('#fbar').style.top=(tb+(bn.hidden?0:bn.offsetHeight))+'px'}
 const RANGES=[[8,'8 wk'],[12,'12 wk'],[26,'26 wk'],[0,'All']];
-const TABS=['overview','compare','runrates','partners','eshop','promo','data'];
+const TABS=['overview','compare','runrates','partners','eshop','promo','prices','data'];
 function syncRange(){if(S.f.to==null||!S.weeks.length){S.f.from=null;return}const r=S.f.range;S.f.from=r?Math.max(backW(S.f.to,r-1),S.weeks[0]):S.weeks[0]}
 function setWeek(w){if(w==null||!S.weeks.includes(w))return;S.f.to=w;S.f.autoTo=false;if(S.f.cmp==='wk:'+w)S.f.cmp='prev';render()}
 function stepWeek(d){const i=S.weeks.indexOf(S.f.to);const j=i+d;if(i>=0&&j>=0&&j<S.weeks.length)setWeek(S.weeks[j])}
@@ -806,7 +806,7 @@ function renderPrices(){
   const P0=S.prices||{};const at=P0.fetchedAt?new Date(P0.fetchedAt):null;const W8=S.f.to!=null?new Set([0,1,2,3,4,5,6,7].map(i=>backW(S.f.to,i))):new Set();
   const selling=new Set();for(const f of S.facts.values())if(W8.has(f.w)&&(f.so||f.st)&&!f.ean.startsWith('x:'))selling.add(f.ean);
   const miss=[...selling].filter(e=>!S.rrp.has(e)).map(e=>S.products.get(e)?.display||e);
-  $('#rrpSub').innerHTML=(at?`Read from <a href="${esc(P0.source)}" target="_blank" rel="noopener">oppo.com/cz/store</a> on ${esc(at.toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))}${P0.by?' ('+esc(P0.by)+')':''}. It refreshes by itself every Monday morning.`:'Not read yet. Press Refresh now; after that it refreshes by itself every Monday morning.')+
+  $('#rrpSub').innerHTML=(at?`Read from <a href="${esc(P0.source)}" target="_blank" rel="noopener">oppo.com/cz/store</a> on ${esc(at.toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))}${P0.by?' ('+esc(P0.by)+')':''}. It refreshes by itself every morning.`:'Not read yet. Press Refresh now; after that it refreshes by itself every morning.')+
     (P0.seed?' These are the prices read on 8 Dec 2026; the page reads oppo.com again by itself.':'')+(P0.lastError?` <span class="tag t-ser">Last read failed</span> ${esc(new Date(P0.lastTryAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}: ${esc(P0.lastError)}. The prices above stay in use.`:'')+
     ` RRP is the crossed-out price, or the shown price when there's no discount. The store shows one price per model (the base version); bigger storage versions take the Standard RRP from the promotion plan.`+
     (selling.size?` <b>${fmt(selling.size-miss.length)} of ${fmt(selling.size)}</b> products sold in the last 8 weeks have an RRP${miss.length?`; missing: ${esc(miss.slice(0,8).join(', '))}${miss.length>8?' and '+(miss.length-8)+' more':''}`:''}.`:'');
@@ -820,6 +820,176 @@ function renderPrices(){
   const lab={rrp:'RRP',price:'price',new:'new on the store',gone:'gone from the store'};const ch=(P0.changes||[]).slice(0,12);
   $('#rrpChanges').innerHTML=ch.length?`<h4 style="margin:16px 0 6px;font-size:13px">Recent changes</h4><ul class="clist">${ch.map(c=>`<li><span class="muted">${esc(new Date(c.at).toLocaleDateString('en-GB',{day:'numeric',month:'short'}))}</span> ${esc(c.name.replace(/^OPPO\s+/,''))}: ${c.field==='new'||c.field==='gone'?esc(lab[c.field])+(c.from??c.to?` (${fmt(c.from??c.to)} Kč)`:''):`${lab[c.field]} ${fmt(c.from)} → <b>${fmt(c.to)}</b> Kč`}</li>`).join('')}</ul>`:'';
 }
+/* ================= price checker ================= */
+// Prices and stock of our products at the partner e-shops next to the OPPO e-shop. The server reads the shops'
+// product pages every morning (and on "Check now"); links to the pages are found from the shops' sitemaps,
+// paired here by EAN or by name, or pasted by hand.
+S.pw={st:null,err:'',open:null,cat:'all',q:'',tol:load('pwtol',0),only:false,busy:'',prog:'',paired:new Set()};
+const PW_FALLBACK=[{id:'alza',name:'Alza',partner:'Alza',domain:'alza.cz'},{id:'mp',name:'Mobil Pohotovost',partner:'Mobil Pohotovost',domain:'mp.cz'},{id:'hura',name:'Hurá Mobil',partner:'Hurá Mobil',domain:'huramobil.cz'},{id:'ispace',name:'iSpace',partner:'iSpace',domain:'ispace.cz'},{id:'planeo',name:'Planeo (Fast)',partner:'Fast',domain:'planeo.cz'},{id:'o2',name:'O2',partner:'O2',domain:'o2.cz'}];
+const pwShops=()=>(S.pw.st?.shopList||PW_FALLBACK).filter(s=>s.id!=='oppo');
+const pwShop=id=>pwShops().find(s=>s.id===id)||{id,name:id,partner:'',domain:''};
+const pwCol=s=>PBY[s.partner]?.color||P.ink2;
+const pwSig=n=>[...priceSig(String(n||'').replace(/\s+[|–—]\s+[^|–—]*$/,''))].sort().join(' ');
+const pwRom=n=>{const g=toks(n).filter(w=>/^\d+(gb|tb)$/.test(w)).map(w=>parseInt(w)*(/tb$/.test(w)?1024:1)).filter(x=>x>=64);return g.length?Math.max(...g):null};
+const AV={in:['in stock','t-good'],out:['out of stock','t-crit'],order:['to order','t-ser'],pre:['pre-order','t-ser']};
+const avTag=a=>a&&AV[a]?`<span class="tag ${AV[a][1]}">${AV[a][0]}</span>`:'';
+const dShort=t=>t?new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'';
+const dLong=t=>t?new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+const pctS=x=>(x>0?'+':'−')+fmt(Math.abs(x)*100,Math.abs(x)<0.1?1:0)+'%';
+function commonWords(list){const ws=list.map(s=>s.split(' '));let n=ws[0].length;for(const w of ws){let i=0;while(i<n&&i<w.length&&w[i]===ws[0][i])i++;n=i}return ws[0].slice(0,Math.max(n,1)).join(' ')}
+
+function pwRef(r){const st=S.pw.st||{};const fresh=t=>t&&Date.now()-Date.parse(t)<10*864e5;
+  for(const e of r.eans){const v=st.eshop?.[e];if(v&&v.price!=null&&fresh(v.at))return {price:v.price,kind:'eshop',avail:v.avail}}
+  for(const e of r.eans){const o=S.rrp.get(e);if(o&&o.src==='oppo.com'){const code=(o.url||'').match(/P\d{5,}/)?.[0];const L=code?st.latest?.['oppo|'+code]:null;return {price:L?.price??o.price,rrp:o.rrp,kind:'eshop',avail:L?.avail||(o.soldOut?'out':'in'),url:o.url,code,promo:o.promoCode}}}
+  for(const e of r.eans){const o=S.rrp.get(e);if(o?.rrp!=null)return {price:o.rrp,kind:'rrp'}}
+  return null}
+function pwCell(r,shop){const st=S.pw.st||{};const v=[];let none=false;
+  for(const e of r.eans){const k=shop+'|'+e;const l=st.links?.[k];if(!l)continue;if(l.none){none=true;continue}v.push({ean:e,key:k,url:l.url,src:l.src,...(st.latest?.[k]||{})})}
+  if(!v.length)return none?{none:true,v:[]}:null;
+  const ok=v.filter(x=>x.price!=null);const inS=ok.filter(x=>x.avail==='in'||!x.avail);
+  const best=[...(inS.length?inS:ok)].sort((a,b)=>a.price-b.price)[0]||null;
+  return {v,price:best?.price??null,url:best?.url||v[0].url,avail:v.some(x=>x.avail==='in')?'in':v.map(x=>x.avail).find(Boolean)||null,err:v.every(x=>x.err)?v[0].err:null,at:v.map(x=>x.at).filter(Boolean).sort().pop()}}
+function pwRows(){
+  if(!S.products.size)return [];const st=S.pw.st||{};const lastW=S.weeks[S.weeks.length-1];const from=lastW!=null?backW(lastW,11):Infinity;
+  const act=new Set();for(const f of S.facts.values())if(f.w>=from&&(f.so||f.st||f.inv||f.si)&&!f.ean.startsWith('x:'))act.add(f.ean);
+  for(const [e,o] of S.rrp)if(o.src==='oppo.com')act.add(e);
+  for(const k of Object.keys(st.links||{}))act.add(k.split('|')[1]);
+  const by=new Map();
+  for(const e of act){const p=S.products.get(e);if(!p||p.unmatched||!/^\d{8,14}$/.test(e))continue;
+    const rom=p.type==='Phone'||p.type==='Tablet'?romOf(p):null;const sig=pwSig(p.name||p.model||'');const key=`${sig}|${rom||''}|${p.type}`;
+    if(!by.has(key))by.set(key,{key,sig,rom,type:p.type,series:p.series,eans:[]});by.get(key).eans.push(e)}
+  const rows=[...by.values()];
+  for(const r of rows){r.eans.sort();r.name=r.eans.length>1?commonWords(r.eans.map(e=>S.products.get(e).display)):S.products.get(r.eans[0]).display;
+    r.ref=pwRef(r);r.cells={};for(const s of pwShops())r.cells[s.id]=pwCell(r,s.id)}
+  const TR={Phone:0,Tablet:1,Watch:2,Audio:3,ACC:4};return rows.sort((a,b)=>(TR[a.type]??5)-(TR[b.type]??5)||a.series.localeCompare(b.series)||a.name.localeCompare(b.name));
+}
+function pwAlerts(rows){const tol=+S.pw.tol||0;const diff=[],out=[];
+  for(const r of rows){
+    if(r.ref?.kind==='eshop'&&r.ref.avail&&r.ref.avail!=='in')out.push({r,s:{id:'oppo',name:'OPPO e-shop',partner:'OPPO E-shop'},avail:r.ref.avail,url:r.ref.url});
+    for(const s of pwShops()){const c=r.cells[s.id];if(!c||c.none||c.err)continue;
+      if(c.price!=null&&r.ref?.price){const d=c.price-r.ref.price;const pct=d/r.ref.price;if(Math.abs(d)>=1&&Math.abs(pct)*100>=tol)diff.push({r,s,c,d,pct})}
+      if(c.avail&&c.avail!=='in')out.push({r,s,avail:c.avail,url:c.url,price:c.price})}}
+  diff.sort((a,b)=>a.pct-b.pct);return {diff,out}}
+
+async function pwPost(body){
+  const r=await fetch('/api/pricewatch',{method:'POST',headers:{'content-type':'application/json','x-by':encodeURIComponent($('#uName').value||load('name','')||'')},body:JSON.stringify(body)});
+  if(r.status===401){location.href='/login?next=/';throw new Error('signed out')}
+  const j=await r.json().catch(()=>({}));
+  if(r.status===409){if(j.links)S.pw.st=j;throw new Error(`a ${j.busy?.op==='discover'?'search':'check'} is already running, try again in a minute`)}
+  if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+  S.pw.st=j;return j}
+async function loadPW(){try{const r=await fetch('/api/pricewatch',{cache:'no-store'});const j=await r.json().catch(()=>({}));if(r.ok){S.pw.st=j;S.pw.err=''}else S.pw.err=j.error||('HTTP '+r.status)}catch(e){S.pw.err='The price checker could not be loaded.'}
+  if(S.pw.st){await pwSyncProducts().catch(()=>{});await pwAutoPair().catch(()=>{})}
+  pwBadge();if(S.tab==='prices')renderPW()}
+const hashStr=s=>{let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)};
+// the server pairs shop pages to our products by EAN, so it gets the list of EANs we sell
+async function pwSyncProducts(){const items=[...S.products.values()].filter(p=>/^\d{8,14}$/.test(p.ean)&&!p.unmatched).map(p=>({ean:p.ean,name:p.name||p.display}));
+  const h=hashStr(items.map(i=>i.ean).sort().join(','));if(!items.length||S.pw.st?.productsHash===h)return;await pwPost({op:'products',items,hash:h})}
+// pages without an EAN: pair by model, storage and type when exactly one of our products fits
+function pwGuess(c,rows){const sig=pwSig(c.name),rom=pwRom(c.name),ty=guessType(String(c.name||'').replace(/\s+[|–—]\s+[^|–—]*$/,''));
+  if(c.ean&&S.products.has(c.ean)){const r=rows.find(r=>r.eans.includes(c.ean));if(r)return {r,ean:c.ean}}
+  const m=rows.filter(r=>sig&&r.sig===sig&&(!rom||!r.rom||rom===r.rom)&&(!ty||ty===r.type));if(m.length!==1)return null;const r=m[0];
+  const words=new Set(toks(c.name));const free=r.eans.filter(e=>!S.pw.st?.links?.[c.shop+'|'+e]);
+  const byColour=e=>toks(S.products.get(e).display).filter(w=>!r.sig.split(' ').includes(w)&&words.has(w)&&!/\d/.test(w)).length;
+  const pick=[...(free.length?free:r.eans)].sort((a,b)=>byColour(b)-byColour(a))[0];return {r,ean:pick}}
+function pwCands(){const out=[];for(const [shop,list] of Object.entries(S.pw.st?.candidates||{}))for(const c of list||[])out.push({...c,shop});return out}
+async function pwAutoPair(){const rows=pwRows();const items=[];
+  for(const c of pwCands()){if(S.pw.paired.has(c.url))continue;S.pw.paired.add(c.url);const g=pwGuess(c,rows);if(g&&!S.pw.st.links?.[c.shop+'|'+g.ean])items.push({shop:c.shop,ean:g.ean,url:c.url})}
+  if(items.length)await pwPost({op:'links',items})}
+function pwBadge(){const a=$('#tabs a[data-t="prices"]');if(!a)return;let n=0;if(S.pw.st&&S.products.size){const x=pwAlerts(pwRows());n=x.diff.length+x.out.length}
+  a.innerHTML='Prices'+(n?`<span class="nbadge" title="${n} price differences or stock alerts">${n}</span>`:'')}
+
+async function pwCheck(){if(S.pw.busy)return;S.pw.busy='check';S.pw.prog='Reading the OPPO e-shop and the shops…';pwHead();
+  try{let j=await pwPost({op:'check'});let n=j.checked||0,k=1;while(j.left>0&&k<5){S.pw.prog=`Still reading… ${j.left} pages left`;pwHead();j=await pwPost({op:'check',continue:true});n+=j.checked||0;k++}
+    await loadPrices();computeRrp();toast(`Checked ${n} shop page${n===1?'':'s'} and the OPPO e-shop.${j.left?` ${j.left} left for the next run.`:''}`)}
+  catch(e){toast('The price check stopped: '+(e.message||e),6000)}finally{S.pw.busy='';S.pw.prog='';render();pwBadge()}}
+async function pwFind(only){if(S.pw.busy)return;S.pw.busy='find';const ids=only?[only]:pwShops().map(s=>s.id);let found=0,added=0,cand=0;const blocked=[];
+  try{await pwSyncProducts();
+    for(const [i,id] of ids.entries()){S.pw.prog=`Looking for OPPO pages on ${pwShop(id).name}${ids.length>1?` (${i+1}/${ids.length})`:''}…`;pwHead();
+      const j=await pwPost({op:'discover',shop:id});found+=j.found||0;added+=j.added||0;cand+=j.newCandidates||0;if(j.discStatus==='blocked')blocked.push(pwShop(id).name)}
+    S.pw.paired.clear();await pwAutoPair();const left=pwCands().length;
+    toast(`Found ${found} of our product page${found===1?'':'s'}${added?` (${added} new)`:''}.${left?` ${left} more to pair below.`:''}${blocked.length?` ${blocked.join(', ')} ${blocked.length>1?'refuse':'refuses'} automatic reading.`:''}`,7000)}
+  catch(e){toast('Searching stopped: '+(e.message||e),6000)}finally{S.pw.busy='';S.pw.prog='';render();pwBadge()}}
+async function pwLink(shop,ean,body,msg){if(S.pw.busy)return;S.pw.busy='link';pwHead();
+  try{const j=await pwPost({op:'link',shop,ean,...body});const r=j.result;if(msg)toast(r?.err?`Saved, but the page couldn't be read: ${r.err}.`:r?.price!=null?`Saved. ${pwShop(shop).name}: ${fmt(r.price)} Kč${r.avail&&AV[r.avail]?', '+AV[r.avail][0]:''}.`:msg)}
+  catch(e){toast(e.message||String(e),6000)}finally{S.pw.busy='';render();pwBadge()}}
+
+function pwHead(){const b=S.pw.busy;const c=$('#pwCheck'),f=$('#pwFind');if(!c)return;c.disabled=f.disabled=!!b;c.textContent=b==='check'?'Checking…':'Check now';f.textContent=b==='find'?'Searching…':'Find product pages';$('#pwProg').textContent=S.pw.prog||''}
+function renderPW(){
+  pwHead();const st=S.pw.st;
+  if(!st){$('#pwSub').textContent=S.pw.err||'Loading the price checker…';['pwShops','pwDiff','pwOut','pwTable','pwCand'].forEach(id=>$('#'+id).innerHTML='');return}
+  const rows=pwRows();const al=pwAlerts(rows);const shops=pwShops();
+  const nLinks=Object.values(st.links||{}).filter(l=>l.url).length;const shopAt=Object.entries(st.latest||{}).filter(([k])=>!k.startsWith('oppo|')).map(([,v])=>v.at).filter(Boolean).sort().pop();const oppoAt=Object.entries(st.latest||{}).filter(([k])=>k.startsWith('oppo|')).map(([,v])=>v.at).sort().pop()||S.prices?.fetchedAt;
+  $('#pwSub').innerHTML=`Partner e-shop prices next to the OPPO e-shop. ${st.checkedAt?`Last full check ${esc(dLong(st.checkedAt))}`:shopAt?`Shop prices read ${esc(dLong(shopAt))}`:'Not checked yet'}; the full check runs by itself every morning. ${fmt(nLinks)} product page${nLinks===1?'':'s'} linked. A shop's price is the cheapest version in stock (colours usually cost the same).`;
+  // shop status
+  const stat={ok:['reading fine','t-good'],blocked:['blocks reading','t-crit'],error:['pages failing','t-ser'],new:['nothing found yet','t-n']};
+  $('#pwShops').innerHTML=`<div class="pws"><div class="t"><i style="background:${PBY['OPPO E-shop'].color}"></i><b>OPPO e-shop</b><span class="tag t-good">reference</span></div><small>${fmt((S.prices?.items||[]).length)} products from oppo.com/cz/store${oppoAt?' · read '+esc(dShort(oppoAt)):''}</small></div>`+
+    shops.map(s=>{const x=st.shops?.[s.id]||{};const n=Object.entries(st.links||{}).filter(([k,l])=>k.startsWith(s.id+'|')&&l.url).length;const [lab,cls]=stat[x.status||(n?'ok':'new')]||stat.new;
+      return `<div class="pws"><div class="t"><i style="background:${pwCol(s)}"></i><b>${esc(s.name)}</b><span class="tag ${cls}">${lab}</span></div><small>${fmt(n)} page${n===1?'':'s'} linked${x.checkedAt?' · checked '+esc(dShort(x.checkedAt)):x.discAt?' · searched '+esc(dShort(x.discAt)):''}</small>${x.status==='blocked'?`<small>${esc(s.domain)} turns away automatic reading, so its prices can't be checked from here.</small>`:x.discNote&&!n?`<small>${esc(x.discNote)}</small>`:''}<button class="btn sm ghost" data-disc="${s.id}" title="Look for OPPO product pages on ${esc(s.domain)}"${S.pw.busy?' disabled':''}>Find pages</button></div>`}).join('');
+  // alerts
+  $('#pwTol').value=String(S.pw.tol);
+  $('#pwDiffN').textContent=al.diff.length?`(${al.diff.length})`:'';$('#pwOutN').textContent=al.out.length?`(${al.out.length})`:'';
+  const nm=r=>`<b>${esc(r.name)}</b>`;
+  $('#pwDiff').innerHTML=al.diff.length?`<table class="tbl pwa"><thead><tr><th>Product</th><th>Shop</th><th class="r">Shop</th><th class="r">E-shop</th><th class="r">Diff</th></tr></thead><tbody>${al.diff.map(x=>`<tr class="cl" data-open="${esc(x.r.key)}"><td class="nm">${nm(x.r)}</td><td><i class="sw2" style="background:${pwCol(x.s)}"></i>${esc(x.s.name)}</td><td class="r"><a href="${esc(x.c.url)}" target="_blank" rel="noopener">${fmt(x.c.price)}</a></td><td class="r">${fmt(x.r.ref.price)}${x.r.ref.kind==='rrp'?' <small class="muted">RRP</small>':''}</td><td class="r"><span class="d ${x.d<0?'lo':'hi'}">${pctS(x.pct)}</span><small class="muted"> ${x.d<0?'−':'+'}${fmt(Math.abs(x.d))}</small></td></tr>`).join('')}</tbody></table>`
+    :`<div class="empty">${rows.some(r=>shops.some(s=>r.cells[s.id]?.price!=null))?'Every linked shop matches the e-shop price'+(S.pw.tol?' within '+S.pw.tol+' %':'')+'.':'No shop prices yet. Find the product pages first.'}</div>`;
+  $('#pwOut').innerHTML=al.out.length?`<table class="tbl pwa"><thead><tr><th>Product</th><th>Shop</th><th>Status</th></tr></thead><tbody>${al.out.map(x=>`<tr class="cl" data-open="${esc(x.r.key)}"><td class="nm">${nm(x.r)}</td><td><i class="sw2" style="background:${pwCol(x.s)}"></i>${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.s.name)}</a>`:esc(x.s.name)}</td><td>${avTag(x.avail)}</td></tr>`).join('')}</tbody></table>`
+    :'<div class="empty">Everything linked is in stock.</div>';
+  // product × shop table
+  const q=norm(S.pw.q);const cat=S.pw.cat;const alertKeys=new Set([...al.diff,...al.out].map(x=>x.r.key));
+  const vis=rows.filter(r=>(cat==='all'||r.type===cat)&&(!q||norm(r.name+' '+r.series+' '+r.eans.join(' ')).includes(q))&&(!S.pw.only||alertKeys.has(r.key)));
+  document.querySelectorAll('#pwCat button').forEach(b=>b.classList.toggle('on',b.dataset.c===cat));$('#pwOnly').classList.toggle('on',S.pw.only);
+  const cell=(r,s)=>{const c=r.cells[s.id];if(!c)return `<td class="c"><span class="muted add" title="Add the ${esc(s.name)} link">+</span></td>`;
+    if(c.none&&c.price==null)return '<td class="c"><span class="muted">not sold</span></td>';
+    if(c.price==null)return `<td class="c"><span class="tag t-ser" title="${esc(c.err||'no price on the page')}">no price</span></td>`;
+    const d=r.ref?.price?(c.price-r.ref.price)/r.ref.price:null;
+    return `<td class="c${c.err?' stale':''}" title="${esc(c.err?'Last read failed: '+c.err+'. Showing the price from '+dShort(c.at)+'.':'Checked '+dLong(c.at))}">${fmt(c.price)}${d!=null?`<span class="d ${Math.abs(c.price-r.ref.price)<1?'eq':d<0?'lo':'hi'}">${Math.abs(c.price-r.ref.price)<1?'same':pctS(d)}</span>`:''}${c.avail&&c.avail!=='in'?`<span class="st">${AV[c.avail]?.[0]||''}</span>`:''}</td>`};
+  const ref=r=>!r.ref?'<td class="c"><span class="muted">–</span></td>':`<td class="c">${r.ref.url?`<a href="${esc(r.ref.url)}" target="_blank" rel="noopener">${fmt(r.ref.price)}</a>`:fmt(r.ref.price)}${r.ref.kind==='rrp'?'<span class="st muted">RRP (plan)</span>':r.ref.rrp&&r.ref.rrp>r.ref.price?`<span class="st muted">RRP ${fmt(r.ref.rrp)}</span>`:''}${r.ref.avail&&r.ref.avail!=='in'?`<span class="st">${AV[r.ref.avail]?.[0]||''}</span>`:''}</td>`;
+  const cols=2+shops.length;
+  $('#pwTable').innerHTML=`<table class="tbl pwt"><thead><tr><th>Product</th><th class="r">OPPO e-shop</th>${shops.map(s=>`<th class="r"><i class="sw2" style="background:${pwCol(s)}"></i>${esc(s.name.replace(' (Fast)',''))}</th>`).join('')}</tr></thead><tbody>${vis.map(r=>`<tr class="cl${S.pw.open===r.key?' open':''}" data-open="${esc(r.key)}"><td class="nm"><b>${esc(r.name)}</b><small>${esc(r.type)} · ${r.eans.length} EAN${r.eans.length>1?'s':''}${alertKeys.has(r.key)?' · <span style="color:#ffb38a">alert</span>':''}</small></td>${ref(r)}${shops.map(s=>cell(r,s)).join('')}</tr>${S.pw.open===r.key?`<tr class="pwdet"><td colspan="${cols}">${pwDetail(r)}</td></tr>`:''}`).join('')}</tbody></table>${vis.length?'':'<div class="empty">Nothing matches.</div>'}`;
+  if(S.pw.open){const r=vis.find(x=>x.key===S.pw.open);if(r)pwChart(r)}
+  // found pages that need pairing
+  const cands=pwCands();$('#pwCandBox').hidden=!cands.length;
+  if(cands.length){const opts=rows.map(r=>`<option value="${esc(r.key)}">${esc(r.name)}</option>`).join('');
+    $('#pwCand').innerHTML=`<table class="tbl"><thead><tr><th>Shop</th><th>Page</th><th class="r">Price</th><th>Our product</th><th></th></tr></thead><tbody>${cands.map((c,i)=>{const g=pwGuess(c,rows);return `<tr><td><i class="sw2" style="background:${pwCol(pwShop(c.shop))}"></i>${esc(pwShop(c.shop).name)}</td><td class="nm"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.name||c.url)}</a>${c.ean?`<small>EAN ${esc(c.ean)}</small>`:''}</td><td class="r">${fmt(c.price)}</td><td><select class="sel" data-ci="${i}"><option value="">Choose…</option>${opts}</select></td><td class="r" style="white-space:nowrap"><button class="btn sm" data-pair="${i}">Pair</button> <button class="btn sm ghost" data-dismiss="${i}">Not ours</button></td></tr>`}).join('')}</tbody></table>`;
+    cands.forEach((c,i)=>{const g=pwGuess(c,rows);if(g)$(`#pwCand select[data-ci="${i}"]`).value=g.r.key})}
+  S.pw.view={rows,cands};
+}
+function pwDetail(r){const st=S.pw.st||{};
+  const eds=pwShops().map(s=>{const c=r.cells[s.id];const ds=r.eans.map(e=>st.links?.[s.id+'|'+e]).filter(Boolean);const none=ds.some(l=>l.none);
+    const vers=(c?.v||[]).map(v=>`<div class="pwv"><a href="${esc(v.url)}" target="_blank" rel="noopener" title="${esc(v.url)}">${esc(v.name||v.url.replace(/^https?:\/\//,''))}</a>${v.price!=null?`<b>${fmt(v.price)} Kč</b>`:''}${avTag(v.avail)}${v.err?`<span class="tag t-ser" title="${esc(v.err)}">read failed</span>`:''}<small class="muted">${v.src==='manual'?'added by hand':v.src==='match'?'paired by name':'found automatically'}${v.at?' · '+esc(dShort(v.at)):''}</small><button class="btn sm ghost" data-rm="${esc(v.key)}">Remove</button></div>`).join('');
+    return `<div class="pwed"><div class="h"><i class="sw2" style="background:${pwCol(s)}"></i><b>${esc(s.name)}</b>${st.shops?.[s.id]?.status==='blocked'?'<span class="tag t-crit">blocks reading</span>':''}</div>${vers}
+      ${none?`<div class="pwv"><span class="muted">Marked as not sold here.</span><button class="btn sm ghost" data-unnone="${esc(s.id)}">Undo</button></div>`:`<div class="pwadd"><input data-url="${esc(s.id)}" placeholder="${c?'Add another version: ':'Paste the product page from '}${esc(s.domain)}"><button class="btn sm" data-add="${esc(s.id)}">Save link</button>${c?'':`<button class="btn sm ghost" data-none="${esc(s.id)}">Not sold here</button>`}</div>`}</div>`}).join('');
+  return `<div class="in"><div>${eds}</div><div><div class="chart" style="height:260px"><div class="ch" id="pwChart"></div></div><p class="note">Price at each shop since tracking started. EANs: ${esc(r.eans.join(', '))}.</p></div></div>`}
+function pwChart(r){const st=S.pw.st||{};const today=new Date().toISOString().slice(0,10);const series=[];
+  const line=(name,color,h)=>{if(!h?.length)return;const d=h.filter(x=>x[1]!=null).map(x=>[x[0],x[1]]);if(!d.length)return;d.push([today,d[d.length-1][1]]);series.push({name,type:'line',step:'end',showSymbol:false,data:d,lineStyle:{width:2,color},itemStyle:{color}})};
+  if(r.ref?.code)line('OPPO e-shop',PBY['OPPO E-shop'].color,st.history?.['oppo|'+r.ref.code]);
+  for(const s of pwShops()){const c=r.cells[s.id];const k=c?.v?.find(v=>v.price===c.price)?.key||c?.v?.[0]?.key;if(k)line(s.name,pwCol(s),st.history?.[k])}
+  if(!series.length||series.every(x=>x.data[0][0]===today))return empty('pwChart','The price history fills in with the daily checks.');
+  chart('pwChart',{grid:{left:8,right:16,top:34,bottom:8,containLabel:true},legend:{top:0,textStyle:{color:P.ink2,fontSize:11},icon:'roundRect',itemWidth:10,itemHeight:4},
+    tooltip:{trigger:'axis',valueFormatter:v=>fmt(v)+' Kč'},xAxis:{type:'time',...axisC(),splitLine:{show:false}},yAxis:{type:'value',scale:true,...axisC(),axisLabel:{color:P.ink2,fontSize:11,formatter:v=>fmtK(v)}},series})}
+(function wirePW(){const panel=$('#p-prices');if(!panel)return;
+  $('#pwCheck').onclick=pwCheck;$('#pwFind').onclick=()=>pwFind();
+  $('#pwTol').onchange=e=>{S.pw.tol=+e.target.value;store('pwtol',S.pw.tol);renderPW();pwBadge()};
+  $('#pwQ').oninput=e=>{S.pw.q=e.target.value;renderPW()};
+  $('#pwCat').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.pw.cat=b.dataset.c;renderPW()};
+  $('#pwOnly').onclick=()=>{S.pw.only=!S.pw.only;renderPW()};
+  panel.addEventListener('click',e=>{const t=e.target;if(t.closest('a'))return;const r=S.pw.view?.rows||[];
+    const b=t.closest('[data-disc],[data-add],[data-none],[data-unnone],[data-rm],[data-pair],[data-dismiss]');
+    if(b){const d=b.dataset;const row=r.find(x=>x.key===S.pw.open);
+      if(d.disc)return pwFind(d.disc);
+      if(d.add&&row){const url=b.parentElement.querySelector('input').value.trim();if(!url)return toast('Paste the link to the product page first.');const free=row.eans.find(e=>!S.pw.st.links?.[d.add+'|'+e])||row.eans[0];return pwLink(d.add,free,{url},'Saved.')}
+      if(d.none&&row)return pwLink(d.none,row.eans[0],{none:true});
+      if(d.unnone&&row){const e=row.eans.find(e=>S.pw.st.links?.[d.unnone+'|'+e]?.none);return pwLink(d.unnone,e,{url:''})}
+      if(d.rm){const [shop,ean]=d.rm.split('|');return pwLink(shop,ean,{url:''})}
+      const c=S.pw.view?.cands?.[+(d.pair??d.dismiss)];if(!c)return;
+      if(d.pair!=null){const key=$(`#pwCand select[data-ci="${d.pair}"]`).value;const row2=r.find(x=>x.key===key);if(!row2)return toast('Choose which of our products this page sells.');const g=pwGuess(c,[row2]);return pwLink(c.shop,g?.ean||row2.eans.find(e=>!S.pw.st.links?.[c.shop+'|'+e])||row2.eans[0],{url:c.url},'Paired.')}
+      if(d.dismiss!=null){pwPost({op:'dismiss',shop:c.shop,url:c.url}).then(renderPW).catch(e=>toast(e.message))}
+      return}
+    if(t.closest('input,select,button,.pwdet'))return;
+    const tr=t.closest('[data-open]');if(tr){S.pw.open=S.pw.open===tr.dataset.open?null:tr.dataset.open;renderPW();if(S.pw.open)document.querySelector('#pwTable tr.open')?.scrollIntoView({block:'nearest'})}});
+  panel.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.pwadd input'))e.target.parentElement.querySelector('[data-add]').click()});
+})();
+
 function renderManual(){
   const M=S.man;const lastW=S.weeks[S.weeks.length-1];if(!M.w)M.w=hasDraft()?S.batchWeek:(lastW&&lastW>=lastDoneWeek()?lastW:lastDoneWeek());
   $('#mPartner').innerHTML=PIDS.map(p=>`<option${p===M.p?' selected':''}>${esc(p)}</option>`).join('');
@@ -1116,6 +1286,6 @@ window.addEventListener('resize',layoutSticky);
 window.addEventListener('hashchange',()=>{if(decodeURIComponent(location.hash)===decodeURIComponent(stateHash()))return;readHash();if(S.f.autoTo||!S.weeks.includes(S.f.to)){S.f.to=S.lastSo;S.f.autoTo=true}render()});
 readHash();
 window.__rrApi={process,render,buildExcel,rrRows,eligible,matchName,totals,snapshot};
-(async()=>{const pp=loadPrices();try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}await pp;process();render();autoPrices()})();
+(async()=>{const pp=loadPrices();try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}await pp;process();render();autoPrices();loadPW()})();
 
 }

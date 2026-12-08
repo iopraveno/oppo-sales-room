@@ -3,7 +3,8 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "redirects": [{ "source": "/runrates", "destination": "/", "permanent": false }],
-  "crons": [{ "path": "/api/prices", "schedule": "17 4 * * 1" }],
+  "crons": [{ "path": "/api/pricewatch", "schedule": "23 4 * * *" }],
+  "functions": { "api/pricewatch.js": { "maxDuration": 60 } },
   "headers": [
     {
       "source": "/(.*)",
