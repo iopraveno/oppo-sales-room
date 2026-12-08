@@ -10,7 +10,7 @@ const pub = path.join(root, 'public');
 const mw = (await import(path.join(root, 'middleware.js'))).default;
 const { config } = await import(path.join(root, 'middleware.js'));
 const matcher = new RegExp('^' + config.matcher[0].replace(/\\\\/g, '\\') + '$');
-const api = { '/api/login': await import(path.join(root, 'api/login.js')), '/api/logout': await import(path.join(root, 'api/logout.js')), '/api/runrates': await import(path.join(root, 'api/runrates.js')), '/api/prices': await import(path.join(root, 'api/prices.js')) };
+const api = { '/api/login': await import(path.join(root, 'api/login.js')), '/api/logout': await import(path.join(root, 'api/logout.js')), '/api/runrates': await import(path.join(root, 'api/runrates.js')), '/api/prices': await import(path.join(root, 'api/prices.js')), '/api/pricewatch': await import(path.join(root, 'api/pricewatch.js')) };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const port = Number(process.env.PORT || 3000);
 
@@ -25,6 +25,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${port}`);
   const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
   const request = new Request(url, { method: req.method, headers: req.headers, body });
+  if (url.pathname === '/runrates') { res.writeHead(307, { Location: '/' }); return res.end(); }
   if (matcher.test(url.pathname)) {
     const r = await mw(request);
     if (!r.headers.get('x-middleware-next')) return send(res, r);

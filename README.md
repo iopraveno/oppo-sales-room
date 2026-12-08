@@ -2,13 +2,15 @@
 
 Internal dashboards behind a shared password, hosted on Vercel:
 
-- `/` - Find X10 Series launch tracker (static data file, updated with `tools/build_data.py`)
-- `/runrates` - weekly sell-out, stock and runrates for all partners and the e-shop, updated by uploading the partner reports in the browser
+- `/` - runrates: weekly sell-out, stock and runrates for all partners and the e-shop, updated by uploading the partner reports in the browser
+- `/launch` - the Find X10 Series launch tracker (static data file, updated with `tools/build_data.py`), kept for reference and linked as "X10 launch" in the top bar. The old `/runrates` address redirects to `/`.
 
-- `public/` - the launch tracker (`index.html`, `app.js`, `styles.css`), the runrates page (`runrates.html`, `runrates.js`), login page, fonts, vendored libraries
+- `public/` - the runrates page (`index.html`, `runrates.js`), the launch tracker (`launch.html`, `app.js`), shared `styles.css`, login page, fonts, vendored libraries
 - `public/data/sales.json` - the only data file, built from the two Excel sources (no customer names or contacts)
 - `middleware.js`, `api/login.js`, `api/logout.js`, `lib/auth.js` - password gate
 - `api/runrates.js`, `lib/runrates-store.js` - stores the runrates dataset in a private Vercel Blob store, with version history
+- `api/prices.js`, `lib/oppo-prices.js`, `lib/oppo-prices-store.js` - official prices from oppo.com/cz/store
+- `api/pricewatch.js`, `lib/pricewatch.js` - the price checker (partner e-shops vs the OPPO e-shop), run by a daily cron
 - `tools/build_data.py` - turns the Excel files into `sales.json`
 - `tools/dev-server.mjs` - local preview that behaves like Vercel
 
@@ -21,20 +23,20 @@ Internal dashboards behind a shared password, hosted on Vercel:
 
 Changing `DASHBOARD_PASSWORD` (plus a redeploy) logs everyone out.
 
-## Runrates page (`/runrates`)
+## Runrates (home page)
 
 ### One-time setup
 
 1. **Blob store**: in the Vercel project open Storage, create a **Blob** store with **private** access and connect it to this project (all environments). Vercel adds the credentials to the project's environment variables.
 2. **Upload password** (optional but recommended): add `UPLOAD_PASSWORD` in Settings → Environment Variables. Everyone with the dashboard password can view; only people who also know the upload password can publish. Without it, anyone signed in can publish.
-3. **Price refresh**: add `CRON_SECRET` (any long random string) in Settings → Environment Variables. Vercel sends it with the weekly cron in `vercel.json`, which reads the official prices from oppo.com/cz/store every Monday at 05:17 Prague time (04:17 UTC). Without it the cron is refused, and prices only refresh with the button.
+3. **Daily price check**: add `CRON_SECRET` (any long random string) in Settings → Environment Variables. Vercel sends it with the daily cron in `vercel.json` (`/api/pricewatch`, 04:23 UTC, so 05:23 in winter and 06:23 in summer in Prague), which reads the official prices from oppo.com/cz/store and every linked partner product page. Without it the cron is refused, and prices only refresh with the buttons.
 4. Redeploy once.
-5. Open `/runrates`, go to *Data & uploads*, enter your name and the upload password, drop the latest `Runrates_OPPO.xlsx` (it brings the history and the product mapping), check the preview and press **Publish update**. If the workbook already contains the latest week, that is all; the partner files start with the next week.
+5. Open the site, go to the *Data* tab, enter your name and the upload password, drop the latest `Runrates_OPPO.xlsx` (it brings the history and the product mapping), check the preview and press **Publish update**. If the workbook already contains the latest week, that is all; the partner files start with the next week.
 6. In *Official prices from oppo.com* press **Refresh now** once.
 
 ### Every week
 
-Every report covers Monday to Sunday (ISO weeks). On Monday, open *Data & uploads* and drop last week's files. Nothing else is needed: the Runrates workbook only has to be uploaded once.
+Every report covers Monday to Sunday (ISO weeks). On Monday, open the *Data* tab and drop last week's files. Nothing else is needed: the Runrates workbook only has to be uploaded once.
 
 | Partner | File | How it is read |
 |---|---|---|
@@ -54,11 +56,22 @@ Files without a date (Mobil Pohotovost, Hurá Mobil, e-shop stock) get the week 
 
 Every publish is stored as a version; *Update history* can restore any of the last 30. Product pairings and cleaning rules made in the page are part of the dataset, so they apply for the whole team.
 
+**Finding your way around.** The week picker at the top left (‹ › or the arrow keys) chooses the week every tab shows; *compared with* sets what all the changes are measured against: the week before, 4 weeks earlier, the same week last year, the average of the 4 weeks before, or any week. *Compare* puts two weeks side by side by partner and by product, with the biggest movers. The search finds products, series, partners, e-shop orders and weeks (W45, 45, 26W45 or a date like 24.11.). Partner, category and series filters apply to every tab; the address in the browser always holds the tab, week, comparison and filters, so *Copy link* shares exactly what you see.
+
 **Official prices** come from oppo.com/cz/store (`lib/oppo-prices.js`, `api/prices.js`). RRP is the crossed-out price, or the shown price when there is no discount. The store shows one price per model, which is its base version; bigger storage versions take the Standard RRP from the promotion plan. The prices give the RRP column and *Value / wk* in the runrates table, *Sell-out value* on the overview, the RRP line in each product's detail and the RRP column in the Excel mapping sheet. Each refresh keeps a log of price changes. If OPPO redesigns the store page and no prices are found, nothing is overwritten and the page says so.
 
-**Download Excel** builds the runrates workbook in the classic layout in the browser: DOS sheets per category (OPPO Total plus a block per model: Sell In, Stock, Sell-Out, Dos, Sell Through), PSI Data, the runrate table, weekly totals and the Source sheets in each partner's format. It works across years, unlike the old workbook whose formulas look for "26" + week.
+**Price checker** (the *Prices* tab, `api/pricewatch.js`, `lib/pricewatch.js`) puts the price and stock of each product at Alza, Mobil Pohotovost, Hurá Mobil, iSpace, Planeo (Fast) and O2 next to the OPPO e-shop. It lists the price differences (with an optional threshold) and everything that's out of stock, and keeps a price history per shop.
+- *Find product pages* looks for OPPO product pages on each shop: first in the shop's sitemap, otherwise through OPPO links on its home page. Pages are read from the structured data shops publish for Google and price comparators (JSON-LD, microdata, product meta tags). A page is paired with our product by EAN; pages without an EAN are paired by model, storage and type when exactly one product fits, the rest wait under *Pages to pair*. Third-party accessories ("kryt pro OPPO…") are skipped.
+- Any link can also be pasted by hand in the product's detail, marked as *not sold here*, or removed. Links are only ever followed on the shop's own domain.
+- *Check now* reads everything again; the daily cron does the same every morning and also searches one shop for new pages, a different one each day.
+- A shop that turns automatic reading away (Alza does) shows *blocks reading*. Its prices can't be checked from the server.
+- The OPPO e-shop price is the store price (one per model); bigger storage versions are compared with the Standard RRP from the promotion plan and marked "RRP".
 
-## Updating the launch tracker
+**Download Excel** gives the team's own Runrates workbook back, updated. The workbook uploaded through the page (the one with PSI Data and Mapping) is kept as the layout (`runrates/template.xlsx`, `public/xlsx-patch.js`). On download, the dashboard compares each partner Source sheet with its own data week by week and writes only the weeks that are missing or different, in that sheet's own columns; DOS sheets, PSI Data, Mapping, colours and filters stay exactly as they are, and Excel recalculates everything when the file opens. Products that the workbook's Mapping doesn't know yet are listed after the download; the workbook's own "Kontrola nových modelů" panel shows them too, so they can be added there as before. The e-shop has no sheet in that workbook and stays in the dashboard. Without an uploaded workbook, the download falls back to a generated workbook in the same classic layout. The formulas in the workbook look up week codes as "26" + week, so a new workbook is needed for 2027.
+
+**Market share**: the Partners tab shows each partner's share of sell-out in the chosen week and over four weeks (distributors as a share of sell-through), and a product × partner table of shares. The Compare tab shows the change in share, and the product detail shows each partner's share of that product.
+
+## Updating the launch tracker (`/launch`)
 
 Two inputs:
 
@@ -88,5 +101,5 @@ DASHBOARD_PASSWORD=test node tools/dev-server.mjs
 ## Notes
 
 - Keep the repository private: `public/data/sales.json` is committed to it.
-- Everything except `/login`, `/api/login`, `/api/logout`, `/fonts/*` and `/favicon.svg` requires the session cookie, including `sales.json`. The one exception is the weekly price cron, which may call `/api/prices` with `Authorization: Bearer <CRON_SECRET>`.
+- Everything except `/login`, `/api/login`, `/api/logout`, `/fonts/*` and `/favicon.svg` requires the session cookie, including `sales.json`. The one exception is the daily price cron, which may call `/api/pricewatch` (and `/api/prices`) with `Authorization: Bearer <CRON_SECRET>`.
 - Vercel's Hobby plan is for non-commercial use. A team or company dashboard formally needs the Pro plan.
