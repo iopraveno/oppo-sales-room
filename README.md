@@ -1,10 +1,14 @@
-# OPPO CZ sales room - Find X10 Series
+# OPPO CZ sales room
 
-Internal launch dashboard behind a shared password. It's a static site with a small password gate, hosted on Vercel.
+Internal dashboards behind a shared password, hosted on Vercel:
 
-- `public/` - the dashboard (`index.html`, `app.js`, `styles.css`), login page, fonts, d3
+- `/` - Find X10 Series launch tracker (static data file, updated with `tools/build_data.py`)
+- `/runrates` - weekly sell-out, stock and runrates for all partners and the e-shop, updated by uploading the partner reports in the browser
+
+- `public/` - the launch tracker (`index.html`, `app.js`, `styles.css`), the runrates page (`runrates.html`, `runrates.js`), login page, fonts, vendored libraries
 - `public/data/sales.json` - the only data file, built from the two Excel sources (no customer names or contacts)
 - `middleware.js`, `api/login.js`, `api/logout.js`, `lib/auth.js` - password gate
+- `api/runrates.js`, `lib/runrates-store.js` - stores the runrates dataset in a private Vercel Blob store, with version history
 - `tools/build_data.py` - turns the Excel files into `sales.json`
 - `tools/dev-server.mjs` - local preview that behaves like Vercel
 
@@ -17,7 +21,39 @@ Internal launch dashboard behind a shared password. It's a static site with a sm
 
 Changing `DASHBOARD_PASSWORD` (plus a redeploy) logs everyone out.
 
-## Updating the numbers
+## Runrates page (`/runrates`)
+
+### One-time setup
+
+1. **Blob store**: in the Vercel project open Storage, create a **Blob** store with **private** access and connect it to this project (all environments). Vercel adds the credentials to the project's environment variables.
+2. **Upload password** (optional but recommended): add `UPLOAD_PASSWORD` in Settings → Environment Variables. Everyone with the dashboard password can view; only people who also know the upload password can publish. Without it, anyone signed in can publish.
+3. Redeploy once.
+4. Open `/runrates`, go to *Data & uploads*, enter your name and the upload password, drop the latest `Runrates_OPPO.xlsx` (it brings the history and the product mapping) together with the week's reports, check the preview and press **Publish update**.
+
+### Every week
+
+Open *Data & uploads* and drop the new files. Nothing else is needed: the Runrates workbook only has to be uploaded once.
+
+| Partner | File | How it is read |
+|---|---|---|
+| IRD | `OPPO_report.xlsx` (STOCK + SELL-OUT) | STOCK = sell-through, stock, delivery (sell-in); SELL-OUT = invoices by customer |
+| Setos + iSpace | `Denni_report_OPPO_obrat_a_sklad.xls` | Sklad = Setos stock and "Výdej posledních 7 dní"; Obrat = iSpace sell-out for the report week, B2B customers left out |
+| Mobil Pohotovost | `Produkt_Detail_crosstab…xlsx`, `Table_1.xlsx` | "Price" file = stock, "Price with VAT" file = sell-out; PROMO and used items left out; matched by name |
+| Hurá Mobil | `huramobil-report.xlsx` | sell-out summed per EAN, stock taken once; BAZ/ROZ items left out |
+| Fast | `FAST_OPPO_yyyyww.CSV` | week from the date range in the header |
+| O2 | `OPPO_Wxx.xlsx` | pivot by model and colour; colours matched to EANs |
+| Orange | `supplier_report_orange.xlsx` | latest "Sum of ww_yy" column + inventory; or type the rows in by hand |
+| Alza | weekly export | columns EAN / SO Total / Stock; any other layout can be mapped once in the page |
+| E-shop | Mars "Export Order Detail" | paid, not cancelled orders; test, internal and refunded orders left out; names, e-mails, phones and addresses are dropped in the browser and never stored |
+| Promotions | `OPPO_…_Promotion.xlsx` | sheet Calc: channel, product, promo RRP, SOA, period |
+
+Files without a date (Mobil Pohotovost, Hurá Mobil, Alza) get the week of the other files, or last week; the page marks them "week assumed" so the week can be changed before publishing. A file for a week that is already published replaces that partner's week (for Mobil Pohotovost the stock and sell-out files separately).
+
+Every publish is stored as a version; *Update history* can restore any of the last 30. Product pairings and cleaning rules made in the page are part of the dataset, so they apply for the whole team.
+
+**Download Excel** builds the runrates workbook in the classic layout in the browser: DOS sheets per category (OPPO Total plus a block per model: Sell In, Stock, Sell-Out, Dos, Sell Through), PSI Data, the runrate table, weekly totals and the Source sheets in each partner's format. It works across years, unlike the old workbook whose formulas look for "26" + week.
+
+## Updating the launch tracker
 
 Two inputs:
 
