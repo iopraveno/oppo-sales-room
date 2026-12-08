@@ -42,6 +42,26 @@
 .sugg button:hover,.sugg button.on{background:var(--panel-2)}
 .sugg small{color:var(--muted);margin-left:auto;white-space:nowrap;font-size:12px}
 .fgrp{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.fbar2{border-bottom:1px solid var(--line);background:rgba(255,255,255,.012)}
+.fbar2 .in{max-width:1320px;margin:0 auto;padding:10px clamp(16px,3vw,36px);display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+.fbar .search{flex:1 1 220px;max-width:380px}
+.wk{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wk .lbl{font-size:11.5px;color:var(--faint);margin:0 2px}
+.wbtn{width:32px;height:40px;border-radius:10px;border:1px solid var(--line-2);background:var(--panel);color:var(--fg);font-size:20px;line-height:1;cursor:pointer;padding:0}
+.wbtn:hover:not(:disabled){border-color:rgba(52,232,158,.5)}.wbtn:disabled{opacity:.35;cursor:default}
+.wsel{min-height:40px;border-radius:10px;border:1px solid var(--line-2);background:#0e1311;color:var(--fg);padding:0 10px;font:inherit;font-size:14px;font-weight:600;max-width:230px}
+.wsel.cmp{font-weight:500;color:var(--fg-2);max-width:250px}
+.wsel:focus{outline:none;border-color:rgba(52,232,158,.6);box-shadow:0 0 0 4px rgba(52,232,158,.12)}
+.fchip.all.on{background:var(--panel-2);border-color:var(--line-2);color:var(--fg)}
+.btn.ghost{background:none}
+.fsum{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fsum b{color:var(--fg);font-weight:600}
+.sugg .sh{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:8px 10px 3px}
+.gloss{margin-top:20px}.gloss dl{display:grid;grid-template-columns:150px 1fr;gap:8px 18px;margin:12px 0 4px;font-size:13.5px}
+.gloss dt{color:var(--fg);font-weight:600}.gloss dd{margin:0;color:var(--fg-2)}
+@media(max-width:760px){.gloss dl{grid-template-columns:1fr}.gloss dd{margin-bottom:6px}.wsel{max-width:none;flex:1 1 140px}}
+.dchg{white-space:nowrap}.dchg .up,.dchg .down{font-weight:600}
+.vs{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:2px}
 .fgrp>span{font-size:11.5px;color:var(--faint);margin-right:2px}
 .fchip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg-2);cursor:pointer;font:inherit;font-size:12.5px;white-space:nowrap;transition:background .15s,border-color .15s}
 .fchip:hover{border-color:var(--line-2);color:var(--fg)}
@@ -74,6 +94,7 @@
 .seg{display:inline-flex;border:1px solid var(--line-2);border-radius:11px;overflow:hidden}
 .seg button{border:0;background:transparent;color:var(--fg-2);padding:0 12px;min-height:34px;cursor:pointer;font:inherit;font-size:12.5px}
 .seg button.on{background:rgba(52,232,158,.14);color:var(--fg)}
+.seg.sm button{min-height:30px;padding:0 10px;font-size:12px}
 .more{margin-top:12px}
 .sw2{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:0}
 
@@ -137,6 +158,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
     <div class="brand"><span class="brand-mark"></span>OPPO CZ <small>Sales room</small></div>
     <nav class="nav" id="tabs" aria-label="Sections">
       <a data-t="overview" class="on">Overview</a>
+      <a data-t="compare">Compare weeks</a>
       <a data-t="runrates">Runrates</a>
       <a data-t="partners">Partners</a>
       <a data-t="eshop">E-shop</a>
@@ -155,16 +177,25 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
 
 <div class="fbar" id="fbar" hidden>
   <div class="in">
+    <div class="wk" role="group" aria-label="Week">
+      <span class="lbl">Week</span>
+      <button class="wbtn" id="wPrev" title="Previous week (←)" aria-label="Previous week">‹</button>
+      <select class="wsel" id="wSel" aria-label="Week to show"></select>
+      <button class="wbtn" id="wNext" title="Next week (→)" aria-label="Next week">›</button>
+      <span class="lbl">compared with</span>
+      <select class="wsel cmp" id="cSel" aria-label="Compare with"></select>
+    </div>
     <div class="search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" type="search" placeholder="Search model, EAN, partner, order, week…  ( / )" autocomplete="off" aria-label="Search everything">
+      <input id="q" type="search" placeholder="Search a model, EAN, series, partner, W45 or a date…  ( / )" autocomplete="off" aria-label="Search">
       <div class="sugg" id="sugg" role="listbox"></div>
     </div>
-    <div id="filters" style="display:contents"></div>
-    <span class="spacer"></span>
-    <button class="btn" id="dlBtn" title="Runrates workbook in the classic layout">Download Excel</button>
+    <span class="fsum" id="fAct"></span>
   </div>
 </div>
+<div class="fbar2" id="fbar2" hidden><div class="in"><div id="filters" style="display:contents"></div><span class="spacer"></span>
+  <button class="btn sm ghost" id="linkBtn" title="Copy a link to exactly this view">Copy link</button>
+  <button class="btn sm" id="dlBtn" title="Runrates workbook in the classic layout">Download Excel</button></div></div>
 
 <main id="main">
   <div class="loading" id="loading">Loading the latest data…</div>
@@ -185,7 +216,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
     </div>
     <div class="kpis" id="kpis"></div>
     <div class="card" style="margin-top:16px">
-      <div class="card-head"><div><h3>Weekly sell-out by partner</h3><p class="sub">Click a partner to focus on it, click a week to make it the as-of week.</p></div></div>
+      <div class="card-head"><div><h3>Weekly sell-out by partner</h3><p class="sub">The green column is the chosen week, the grey one what it is compared with. Click a week to choose it, click a partner to focus on it.</p></div></div>
       <div class="chart" style="height:400px"><div class="ch" id="chWeekly"></div></div>
     </div>
     <div class="grid g-2" style="margin-top:16px">
@@ -195,6 +226,38 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
     <div class="grid g-2" style="margin-top:16px">
       <div class="card"><div class="card-head"><div><h3>Days of stock by model</h3><p class="sub" id="subDos"></p></div></div><div class="chart" style="height:440px"><div class="ch" id="chDos"></div></div></div>
       <div class="card"><div class="card-head"><div><h3>Sell-out heatmap</h3><p class="sub">Top models in the selected weeks. Click a cell for the model.</p></div></div><div class="chart" style="height:440px"><div class="ch" id="chHeat"></div></div></div>
+    </div>
+    <details class="box gloss"><summary>What the numbers mean</summary>
+      <dl>
+        <dt>Week</dt><dd>Monday to Sunday (ISO week). Pick it at the top left, step with ‹ › or the arrow keys, or type W45 or a date into the search.</dd>
+        <dt>Compared with</dt><dd>Every change (▲ ▼, Δ) compares the chosen week with this: the week before, 4 weeks earlier, the same week last year, the average of the 4 weeks before, or any week you pick.</dd>
+        <dt>Sell-out</dt><dd>Units sold to consumers by retail, operators and the e-shop.</dd>
+        <dt>Sell-through</dt><dd>Units the distributors IRD and Setos moved to resellers. It is not added to sell-out, so nothing is counted twice.</dd>
+        <dt>Channel stock</dt><dd>Units the partners had in stock at the end of the week. iSpace doesn't report stock.</dd>
+        <dt>Runrate</dt><dd>Average weekly sell-out over the last four weeks up to the chosen week.</dd>
+        <dt>Days of stock</dt><dd>Channel stock ÷ runrate × 7. Low means a reorder is due, high means stock is sitting.</dd>
+        <dt>RRP and value</dt><dd>Official price from oppo.com (or the promotion plan for bigger storage versions); value = units × RRP, CZK incl. VAT.</dd>
+        <dt>Filters</dt><dd>Partners, categories, series and the search apply to every tab. Nothing selected means everything. Reset filters clears them; Copy link shares exactly this view.</dd>
+      </dl>
+    </details>
+  </section>
+
+  <!-- ============ COMPARE ============ -->
+  <section class="panel" id="p-compare">
+    <div class="sec-head" style="margin-top:36px"><div><h2 id="cmpHead">Compare weeks</h2><p id="cmpSub"></p></div></div>
+    <div class="kpis" id="cmpKpis"></div>
+    <div class="grid g-2" style="margin-top:16px">
+      <div class="card"><div class="card-head"><div><h3>By partner</h3><p class="sub" id="cmpPtSub"></p></div></div><div class="tbl-wrap" id="cmpPt"></div></div>
+      <div class="card"><div class="card-head"><div><h3>Biggest movers</h3><p class="sub" id="cmpMvSub"></p></div></div><div class="chart" style="height:420px"><div class="ch" id="chMovers"></div></div></div>
+    </div>
+    <div class="card" style="margin-top:16px;padding:8px 14px">
+      <div class="tools" style="margin:10px 0">
+        <h3 style="margin:0 6px 0 0">By product</h3>
+        <div class="seg" id="cmpGroup"><button data-g="model" class="on">By model</button><button data-g="series">By series</button></div>
+        <div class="seg" id="cmpShow"><button data-s="all" class="on">All</button><button data-s="up">Up</button><button data-s="down">Down</button><button data-s="new">New</button><button data-s="gone">Stopped</button></div>
+        <span class="muted" id="cmpCount" style="font-size:12.5px"></span>
+      </div>
+      <div class="tw" id="cmpTable"></div>
     </div>
   </section>
 

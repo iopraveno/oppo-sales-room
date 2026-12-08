@@ -29,6 +29,7 @@ const prevW=k=>{const y=Math.floor(k/100),w=k%100;return w>1?k-1:(y-1)*100+wInYe
 const backW=(k,n)=>{for(let i=0;i<n;i++)k=prevW(k);return k};
 const wkMon=k=>{const y=2000+Math.floor(k/100),w=k%100;const j=new Date(Date.UTC(y,0,4));const d=j.getUTCDay()||7;return new Date(Date.UTC(y,0,4-d+1+(w-1)*7))};
 const dd=d=>`${d.getUTCDate()}.${d.getUTCMonth()+1}.`;
+const wkRangeS=k=>{const m=wkMon(k);const s=new Date(m.getTime()+6*864e5);return `${dd(m)}–${dd(s)}`};
 const wkRange=k=>{const m=wkMon(k);const s=new Date(m.getTime()+6*864e5);return `${dd(m)}–${dd(s)}${s.getUTCFullYear()}`};
 const wkCode=k=>`${Math.floor(k/100)}W${k%100}`;
 const wkParse=s=>{const m=/^(\d{2})W(\d{1,2})$/i.exec(String(s??'').trim());return m?(+m[1])*100+(+m[2]):null};
@@ -60,10 +61,10 @@ const STAT={crit:'#ff6b6b',good:'#34e89e',ser:'#ffa26b'};
 /* ================= state ================= */
 const DEF_SET={isp:'FAST, NetComp, Alza, Jswin',mp:'PROMO, zánovní, použitý, rozbal, bazar',hura:'BAZ, ROZ',dom:'oppo-aed1.cz, oppo.com',low:14,high:60};
 const S={base:null,meta:null,draft:null,files:[],products:new Map(),facts:new Map(),orders:[],promos:[],ird:[],unm:[],excl:[],newModels:[],src:[],changes:[],
- aliases:{},set:{...DEF_SET},mappers:{},mpMap:{},f:{partners:new Set(),cats:new Set(),series:'',from:null,to:null,q:''},tab:'overview',weeks:[],rr:{g:'model',s:'all'},batchWeek:null,manual:[]};
+ aliases:{},set:{...DEF_SET},mappers:{},mpMap:{},f:{partners:new Set(),cats:new Set(),series:'',from:null,to:null,q:'',cmp:'prev',range:12},tab:'overview',weeks:[],rr:{g:'model',s:'all'},batchWeek:null,manual:[]};
 const draft=()=>S.draft||(S.draft={files:[],master:null,manual:[],aliases:{},mappers:{},settings:null});
 const hasDraft=()=>!!S.draft&&(S.draft.files.length||S.draft.master||S.draft.manual.length||Object.keys(S.draft.aliases).length||Object.keys(S.draft.mappers).length||S.draft.settings);
-S.man={p:'Orange',w:null,extra:{}};S.prices={items:[],changes:[],fetchedAt:null};S.rrp=new Map();S.priceRows=[];
+S.man={p:'Orange',w:null,extra:{}};S.cmpv={g:'model',s:'all'};S.prices={items:[],changes:[],fetchedAt:null};S.rrp=new Map();S.priceRows=[];
 window.__rr=S;
 
 /* ================= product matching ================= */
@@ -416,9 +417,9 @@ function process(){
   const ws=new Set();for(const f of S.facts.values())ws.add(f.w);
   const sorted=[...ws].sort((a,b)=>a-b);S.weeks=sorted.length?weeksBetween(sorted[0],sorted[sorted.length-1]):[];
   if(sorted.length)MAINY=Math.floor(sorted[sorted.length-1]/100);
-  const soW=[...S.facts.values()].filter(f=>f.so&&SOP.includes(f.p)).map(f=>f.w);const lastSo=soW.length?Math.max(...soW):sorted[sorted.length-1];
+  const soW=[...S.facts.values()].filter(f=>f.so&&SOP.includes(f.p)).map(f=>f.w);const lastSo=soW.length?Math.max(...soW):sorted[sorted.length-1];S.lastSo=lastSo??null;
   if(S.f.to==null||!S.weeks.includes(S.f.to)||(hasDraft()&&S.f.autoTo))S.f.to=lastSo??null,S.f.autoTo=true;
-  if(S.f.from==null||!S.weeks.includes(S.f.from)||S.f.from>S.f.to)S.f.from=S.f.to!=null?Math.max(backW(S.f.to,11),S.weeks[0]):null;
+  syncRange();S.wrep=new Map();for(const f of S.facts.values()){if(!(f.so||f.st||f.inv))continue;let x=S.wrep.get(f.w);if(!x)S.wrep.set(f.w,x=new Set());x.add(f.p)}
   computeRrp();
 }
 function snapshot(){
@@ -512,7 +513,7 @@ const colL=n=>{let s='';n++;while(n>0){const m=(n-1)%26;s=String.fromCharCode(65
 /* ================= rendering ================= */
 function render(){
   const has=S.facts.size>0;
-  $('#loading').hidden=true;$('#fbar').hidden=!has;
+  $('#loading').hidden=true;$('#fbar').hidden=!has;$('#fbar2').hidden=!has;
   if(!has&&S.tab!=='data')S.tab='data';
   document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p-'+S.tab));
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.t===S.tab));
@@ -520,9 +521,9 @@ function render(){
   if(hd){const wk=[...new Set(S.changes.map(c=>c.w))].sort((a,b)=>a-b).map(wkL);const n=S.draft.files.length+(S.draft.master?1:0);
     $('#bannerTxt').innerHTML=`<b>Preview.</b> ${n?`${n} file${n>1?'s':''}`:'Changes'} not published yet${wk.length?` · ${esc(wk.join(', '))}`:''}. Everyone else still sees the published data.`}
   renderFresh();
-  if(has){eligible();renderFilters()}
-  ({overview:renderOverview,runrates:renderRunrates,partners:renderPartners,eshop:renderEshop,promo:renderPromo,data:renderData})[S.tab]();
-  layoutSticky();
+  if(has){syncRange();eligible();renderFilters()}
+  ({overview:renderOverview,compare:renderCompare,runrates:renderRunrates,partners:renderPartners,eshop:renderEshop,promo:renderPromo,data:renderData})[S.tab]();
+  layoutSticky();if(has)writeHash();
 }
 function renderFresh(){
   const m=S.meta;let t='No data published yet';
@@ -531,23 +532,52 @@ function renderFresh(){
   $('#freshness').textContent=t;
 }
 function layoutSticky(){const tb=document.querySelector('.topbar').offsetHeight;const bn=$('#banner');bn.style.top=tb+'px';$('#fbar').style.top=(tb+(bn.hidden?0:bn.offsetHeight))+'px'}
+const RANGES=[[8,'8 wk'],[12,'12 wk'],[26,'26 wk'],[0,'All']];
+const TABS=['overview','compare','runrates','partners','eshop','promo','data'];
+function syncRange(){if(S.f.to==null||!S.weeks.length){S.f.from=null;return}const r=S.f.range;S.f.from=r?Math.max(backW(S.f.to,r-1),S.weeks[0]):S.weeks[0]}
+function setWeek(w){if(w==null||!S.weeks.includes(w))return;S.f.to=w;S.f.autoTo=false;if(S.f.cmp==='wk:'+w)S.f.cmp='prev';render()}
+function stepWeek(d){const i=S.weeks.indexOf(S.f.to);const j=i+d;if(i>=0&&j>=0&&j<S.weeks.length)setWeek(S.weeks[j])}
+// what the chosen week is compared with: one week, or the average of the four weeks before
+function cmpInfo(){const w0=S.f.to;let m=S.f.cmp||'prev';if(m==='wk:'+w0)m='prev';
+  if(m==='avg4'){const ws=[1,2,3,4].map(i=>backW(w0,i));return {mode:m,weeks:ws,avg:true,label:`the average of ${wkL(ws[3])}–${wkL(ws[0])}`,short:'4-wk avg',col:'Avg '+wkL(ws[3])+'–'+wkL(ws[0])}}
+  let w=prevW(w0);if(m==='4w')w=backW(w0,4);else if(m==='ly')w=w0-100;else if(m.startsWith('wk:'))w=+m.slice(3);
+  return {mode:m,weeks:[w],avg:false,w,label:wkL(w),short:wkL(w),col:wkL(w)}}
+function totalsC(ci){if(!ci.avg)return totals(ci.weeks[0]);const ts=ci.weeks.map(totals);const o={rep:new Set()};for(const k of ['so','st','si','invD','invR','rev','ord'])o[k]=sum(ts.map(t=>t[k]))/ts.length;ts.forEach(t=>t.rep.forEach(x=>o.rep.add(x)));return o}
+const fmtC=(n,ci)=>fmt(n,ci.avg&&n%1?1:0);
 function renderFilters(){
+  const w0=S.f.to;const ws=[...S.weeks].reverse();const nP=PIDS.length;const has=w=>S.weeks.includes(w);
+  $('#wSel').innerHTML=ws.map(w=>{const r=S.wrep?.get(w)?.size||0;return `<option value="${w}"${w===w0?' selected':''}>${wkL(w)} · ${wkRangeS(w)}${r?'':' · no reports'}</option>`}).join('');$('#wSel').title=`${wkRange(w0)}: ${S.wrep?.get(w0)?.size||0} of ${nP} partners reported`;
+  $('#wPrev').disabled=!ws.length||w0===S.weeks[0];$('#wNext').disabled=!ws.length||w0===S.weeks[S.weeks.length-1];
+  const quick=[['prev',`the week before (${wkL(prevW(w0))})`,has(prevW(w0))],['4w',`4 weeks earlier (${wkL(backW(w0,4))})`,has(backW(w0,4))],['ly',`the same week last year (${wkL(w0-100)})`,has(w0-100)],['avg4','the average of the 4 weeks before',has(backW(w0,4))]];
+  const cm=cmpInfo().mode;
+  $('#cSel').innerHTML=`<optgroup label="Quick">${quick.map(([v,l,ok])=>`<option value="${v}"${cm===v?' selected':''}${ok?'':' disabled'}>${esc(l)}${ok?'':', no data'}</option>`).join('')}</optgroup><optgroup label="Any week">${ws.filter(w=>w!==w0).map(w=>`<option value="wk:${w}"${cm==='wk:'+w?' selected':''}>${wkL(w)} · ${wkRangeS(w)}</option>`).join('')}</optgroup>`;
   const ser=[...new Set([...S.products.values()].filter(p=>!p.unmatched).map(p=>p.series))].sort();
-  const wopts=sel=>S.weeks.map(w=>`<option value="${w}"${w===sel?' selected':''}>${wkL(w)}</option>`).join('');
-  $('#filters').innerHTML=`<div class="fgrp"><span>Partners</span>${PIDS.map(id=>`<button class="fchip${S.f.partners.has(id)?' on':''}" data-p="${esc(id)}"><i style="background:${pColor(id)}"></i>${esc(id==='Mobil Pohotovost'?'Mobil Poh.':id)}</button>`).join('')}</div>
-   <div class="fgrp"><span>Category</span>${CATS.map(c=>`<button class="fchip${S.f.cats.has(c)?' on':''}" data-c="${c}">${c}</button>`).join('')}</div>
-   <div class="fgrp"><select class="sel" id="fSeries" aria-label="Series"><option value="">All series</option>${ser.map(s=>`<option${s===S.f.series?' selected':''}>${esc(s)}</option>`).join('')}</select>
-   <select class="sel" id="fFrom" aria-label="From week">${wopts(S.f.from)}</select><span>→</span><select class="sel" id="fTo" aria-label="As-of week">${wopts(S.f.to)}</select>
-   ${S.f.q?`<button class="fchip on" id="fQ">“${esc(S.f.q)}” ✕</button>`:''}${(S.f.partners.size||S.f.cats.size||S.f.series||S.f.q)?'<button class="fchip" id="fReset">Reset</button>':''}</div>`;
+  const all=[...S.products.values()].filter(p=>!p.unmatched).length;const shown=[...E.eset].filter(e=>!S.products.get(e)?.unmatched).length;
+  const act=S.f.partners.size||S.f.cats.size||S.f.series||S.f.q;
+  $('#filters').innerHTML=`<div class="fgrp"><span>Partners</span><button class="fchip all${S.f.partners.size?'':' on'}" data-pall="1" title="Show all partners">All</button>${PIDS.map(id=>`<button class="fchip${S.f.partners.has(id)?' on':''}" data-p="${esc(id)}" title="${S.f.partners.has(id)?'Click to remove':'Click to show only this partner; click more partners to add them'}"><i style="background:${pColor(id)}"></i>${esc(id==='Mobil Pohotovost'?'Mobil Poh.':id)}</button>`).join('')}</div>
+   <div class="fgrp"><span>Category</span><button class="fchip all${S.f.cats.size?'':' on'}" data-call="1">All</button>${CATS.map(c=>`<button class="fchip${S.f.cats.has(c)?' on':''}" data-c="${c}">${c}</button>`).join('')}</div>
+   <div class="fgrp"><span>Series</span><select class="sel" id="fSeries" aria-label="Series"><option value="">All series</option>${ser.map(x=>`<option${x===S.f.series?' selected':''}>${esc(x)}</option>`).join('')}</select></div>
+   <div class="fgrp"><span>Charts</span><div class="seg sm" id="fRange">${RANGES.map(([v,l])=>`<button data-r="${v}" class="${S.f.range===v?'on':''}">${l}</button>`).join('')}</div></div>
+   ${act?`<div class="fsum">${S.f.q?`<button class="fchip on" id="fQ" title="Remove the search">Search: “${esc(S.f.q)}” ✕</button>`:''}<span>Showing <b>${fmt(shown)}</b> of ${fmt(all)} products${S.f.partners.size?`, <b>${S.f.partners.size}</b> of ${nP} partners`:''}</span><button class="fchip" id="fReset">Reset filters</button></div>`:''}`;
+  const bits=[...S.f.partners].concat([...S.f.cats],S.f.series?[S.f.series]:[],S.f.q?[`“${S.f.q}”`]:[]);
+  $('#fAct').innerHTML=bits.length?`<span title="${esc(bits.join(', '))}">Filtered: <b>${esc(bits.length>3?bits.slice(0,2).join(', ')+' +'+(bits.length-2):bits.join(', '))}</b></span><button class="fchip" data-reset="1">Reset</button>`:'';
 }
+// the URL keeps the tab, week, comparison and filters, so a link opens exactly the same view
+function stateHash(){const f=S.f;const q=new URLSearchParams();if(f.to!=null&&!f.autoTo)q.set('w',f.to);if(f.cmp&&f.cmp!=='prev')q.set('vs',f.cmp.replace('wk:',''));if(f.range!==12)q.set('r',f.range);
+  if(f.partners.size)q.set('p',[...f.partners].join(','));if(f.cats.size)q.set('c',[...f.cats].join(','));if(f.series)q.set('s',f.series);if(f.q)q.set('q',f.q);const t=q.toString();return '#'+S.tab+(t?'?'+t:'')}
+function writeHash(){const h=stateHash();if(decodeURIComponent(location.hash)!==decodeURIComponent(h))try{history.replaceState(null,'',h)}catch(e){}}
+function readHash(){const [t,qs]=location.hash.slice(1).split('?');if(TABS.includes(t))S.tab=t;const q=new URLSearchParams(qs||'');const f=S.f;
+  if(q.has('w')){f.to=+q.get('w');f.autoTo=false}else f.autoTo=true;
+  const v=q.get('vs');f.cmp=v?(/^\d{4}$/.test(v)?'wk:'+v:v):'prev';f.range=q.has('r')?(+q.get('r')||0):12;
+  f.partners=new Set((q.get('p')||'').split(',').filter(x=>PIDS.includes(x)));f.cats=new Set((q.get('c')||'').split(',').filter(x=>CATS.includes(x)));f.series=q.get('s')||'';f.q=q.get('q')||''}
 const delta=(c,label)=>c==null||!isFinite(c)?'':`<span class="${c>=0?'up':'down'}">${c>=0?'▲':'▼'} ${fmt(Math.abs(c))}%</span> ${label||''}`;
 function kpi(label,val,note){return `<div class="kpi"><div class="k-label">${esc(label)}</div><div class="k-val">${val}</div><div class="k-note">${note||'&nbsp;'}</div></div>`}
 function renderOverview(){
-  const w0=S.f.to;if(w0==null)return;const w1=prevW(w0);const t0=totals(w0),t1=totals(w1);
+  const w0=S.f.to;if(w0==null)return;const ci=cmpInfo();const t0=totals(w0),t1=totalsC(ci);
   const l4=[0,1,2,3].map(i=>backW(w0,i)),p4=[4,5,6,7].map(i=>backW(w0,i));const rr=soRange(l4)/4,rrp=soRange(p4)/4;const stock=t0.invD+t0.invR;const d=dos(stock,rr);const ch=pct(t0.so,t1.so);
   $('#headline').innerHTML=`${fmt(t0.so)} units sold in <em>${esc(wkL(w0))}</em>`;
   const rep=[...t0.rep].filter(p=>E.pset.has(p));const miss=PIDS.filter(p=>E.pset.has(p)&&!t0.rep.has(p));
-  $('#lede').innerHTML=`${ch!=null?`<b>${ch>=0?'+':'−'}${fmt(Math.abs(ch))}%</b> on ${esc(wkL(w1))}. `:''}Channel stock of <b>${fmt(stock)}</b> units covers <b>${d===Infinity?'–':fmt(d)} days</b> at the current pace. ${rep.length} of ${E.pset.size} partners reported for ${esc(wkRange(w0))}${miss.length&&miss.length<5?`; missing ${esc(miss.join(', '))}`:''}.`;
+  $('#lede').innerHTML=`${ch!=null?`<b>${ch>=0?'+':'−'}${fmt(Math.abs(ch))}%</b> on ${esc(ci.label)}. `:''}Channel stock of <b>${fmt(stock)}</b> units covers <b>${d===Infinity?'–':fmt(d)} days</b> at the current pace. ${rep.length} of ${E.pset.size} partners reported for ${esc(wkRange(w0))}${miss.length&&miss.length<5?`; missing ${esc(miss.join(', '))}`:''}.`;
   $('#bigWk').textContent=`4-week runrate · ${wkL(l4[3])}–${wkL(w0)}`;$('#bigNum').textContent=fmt(rr);
   $('#bigSub').innerHTML=`a week ${delta(pct(rr,rrp),'vs the 4 weeks before')}`;
   const W=weeksBetween(S.f.from,S.f.to);const byP=weekly('so',f=>f.p);
@@ -555,16 +585,17 @@ function renderOverview(){
   chart('chSpark',{grid:{left:0,right:0,top:6,bottom:0},xAxis:{type:'category',show:false,data:W.map(wkL),boundaryGap:false},yAxis:{type:'value',show:false,min:0},tooltip:{trigger:'axis',formatter:ps=>`${esc(ps[0].name)}: <b>${fmt(ps[0].value)}</b>`},
     series:[{type:'line',data:tot,smooth:.3,symbol:'none',lineStyle:{width:2.4,color:P.accent,shadowColor:'rgba(52,232,158,.5)',shadowBlur:12},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(52,232,158,.32)'},{offset:1,color:'rgba(52,232,158,0)'}])}}]});
   const es=E.pset.has('OPPO E-shop');const esU=[...S.facts.values()].filter(f=>f.p==='OPPO E-shop'&&f.w===w0&&E.eset.has(f.ean)).reduce((a,f)=>a+(f.so||0),0);
-  const sv=w=>{let v=0,u=0,c=0;each(f=>{if(f.w!==w||PBY[f.p].kind==='dist'||!f.so)return;u+=f.so;const rp=rrpOf(f.ean);if(rp){v+=f.so*rp;c+=f.so}});return {v,u,c}};const v0=sv(w0),v1=sv(w1);
-  $('#kpis').innerHTML=kpi('Sell-out this week',fmt(t0.so),delta(ch,`vs ${fmt(t1.so)} in ${wkL(w1)}`))+(v0.c?kpi('Sell-out value',fmtK(v0.v)+'\u00a0Kč',`${delta(pct(v0.v,v1.v))} at RRP · ${v0.c===v0.u?'all units priced':fmt(v0.c/v0.u*100)+'% of units priced'}`):'')+kpi('Channel stock',fmt(stock),`${fmt(t0.invD)} at distributors · ${fmt(t0.invR)} in retail`)+kpi('Days of stock',d===Infinity?'–':fmt(d),'stock ÷ 4-week runrate')+
-    kpi('Distributor sell-through',fmt(t0.st),`${delta(pct(t0.st,t1.st))} · IRD sell-in ${fmt(t0.si)}`)+(es&&(t0.rev||esU)?kpi('E-shop revenue',fmtK(t0.rev)+'\u00a0Kč',`${fmt(t0.ord)} orders · ${fmt(esU)} units`):'');
+  const sv=w=>{let v=0,u=0,c=0;each(f=>{if(f.w!==w||PBY[f.p].kind==='dist'||!f.so)return;u+=f.so;const rp=rrpOf(f.ean);if(rp){v+=f.so*rp;c+=f.so}});return {v,u,c}};const v0=sv(w0),v1=ci.weeks.map(sv).reduce((a,x)=>({v:a.v+x.v/ci.weeks.length}),{v:0});
+  $('#kpis').innerHTML=kpi('Sell-out this week',fmt(t0.so),delta(ch,`vs ${fmtC(t1.so,ci)} in ${esc(ci.short)}`))+(v0.c?kpi('Sell-out value',fmtK(v0.v)+'\u00a0Kč',`${delta(pct(v0.v,v1.v),'vs '+esc(ci.short))} · at RRP, ${v0.c===v0.u?'all units priced':fmt(v0.c/v0.u*100)+'% of units priced'}`):'')+kpi('Channel stock',fmt(stock),`${fmt(t0.invD)} at distributors · ${fmt(t0.invR)} in retail`)+kpi('Days of stock',d===Infinity?'–':fmt(d),'stock ÷ 4-week runrate')+
+    kpi('Distributor sell-through',fmt(t0.st),`${delta(pct(t0.st,t1.st),'vs '+esc(ci.short))} · IRD sell-in ${fmt(t0.si)}`)+(es&&(t0.rev||esU)?kpi('E-shop revenue',fmtK(t0.rev)+'\u00a0Kč',`${fmt(t0.ord)} orders · ${fmt(esU)} units`):'');
   const sers=SOP.filter(p=>E.pset.has(p)&&byP.has(p)).map(p=>({name:p,type:'bar',stack:'so',barMaxWidth:44,itemStyle:{color:pColor(p),borderColor:P.surface,borderWidth:1.5,borderRadius:0},emphasis:{focus:'series'},data:W.map(w=>byP.get(p)[w]||0)}));
   if(!sers.length)empty('chWeekly','No sell-out in this selection.');else{
-    sers.push({name:'Total',type:'line',data:tot,symbol:'none',lineStyle:{opacity:0},label:{show:true,position:'top',color:P.ink,fontSize:11,fontWeight:600,formatter:p=>p.value?fmt(p.value):''},tooltip:{show:false},silent:true});
+    const band=(w,c,l)=>W.includes(w)?[[{xAxis:wkL(w),itemStyle:{color:c,opacity:1},label:{show:true,position:'insideTop',color:l==='chosen'?P.accent:P.ink2,fontSize:10,formatter:l}},{xAxis:wkL(w)}]]:[];
+    sers.push({name:'Total',type:'line',data:tot,symbol:'none',lineStyle:{opacity:0},markArea:{silent:true,data:[...band(w0,'rgba(52,232,158,.13)','chosen'),...(ci.avg?[]:band(ci.w,'rgba(255,255,255,.07)','compared'))]},label:{show:true,position:'top',color:P.ink,fontSize:11,fontWeight:600,formatter:p=>p.value?fmt(p.value):''},tooltip:{show:false},silent:true});
     chart('chWeekly',{legend:{top:0,left:0,data:sers.filter(s=>s.name!=='Total').map(s=>s.name),textStyle:{color:P.fg2,fontSize:12},itemWidth:10,itemHeight:10,icon:'roundRect',inactiveColor:'#3a423e'},grid:{left:4,right:8,top:44,bottom:4,containLabel:true},
-     xAxis:{type:'category',data:W.map(wkL),triggerEvent:true,...axisC()},yAxis:{type:'value',...axisC()},
+     xAxis:{type:'category',data:W.map(wkL),triggerEvent:true,...axisC(),axisLabel:{fontSize:11,color:v=>v===wkL(w0)?P.accent:(!ci.avg&&v===wkL(ci.w)?P.ink:P.ink2),fontWeight:600}},yAxis:{type:'value',...axisC()},
      tooltip:{trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(255,255,255,.04)'}},formatter:ps=>{const i=ps[0].dataIndex;const rows=ps.filter(p=>p.seriesName!=='Total'&&p.value).sort((a,b)=>b.value-a.value);return `<b>${esc(wkL(W[i]))}</b> <span style="color:${P.ink2}">${esc(wkRange(W[i]))}</span><br>`+rows.map(p=>`${p.marker}${esc(p.seriesName)}<b style="float:right;margin-left:18px">${fmt(p.value)}</b>`).join('<br>')+`<br><span style="color:${P.ink2}">Total</span><b style="float:right">${fmt(tot[i])}</b>`}},series:sers},
-     p=>{if(p.componentType==='xAxis'){const w=W[W.map(wkL).indexOf(p.value)];if(w){S.f.to=w;S.f.autoTo=false;if(S.f.from>w)S.f.from=backW(w,11);render()}}else if(p.seriesName&&p.seriesName!=='Total')togglePartner(p.seriesName,true)})}
+     p=>{if(p.componentType==='xAxis'){const w=W[W.map(wkL).indexOf(p.value)];if(w)setWeek(w)}else if(p.seriesName&&p.seriesName!=='Total')togglePartner(p.seriesName,true)})}
   const s4=new Map();const set4=new Set(l4);each(f=>{if(!set4.has(f.w)||PBY[f.p].kind==='dist')return;const p=S.products.get(f.ean);if(p)s4.set(p.series,(s4.get(p.series)||0)+(f.so||0))});
   $('#subSeries').textContent=`Units in ${wkL(l4[3])}–${wkL(w0)}. Click a series to filter it.`;
   hbar('chSeries',[...s4].filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([label,value])=>({label,value,color:S.f.series===label?'#a7f3d0':P.accent})),{onClick:x=>{S.f.series=S.f.series===x.label?'':x.label;render()}});
@@ -591,11 +622,51 @@ function table(host,cols,rows,{key='def',sort,dir=-1,onRow,limit=150,foot}={}){
   const c=cols.find(c=>c.k===st.sort);const val=(c,r)=>{let x=c.v?c.v(r):r[c.k];if(x===Infinity)x=1e12;if(x==null||x==='nr')x=-1e12;return x};
   const sorted=c?[...rows].sort((a,b)=>{const x=val(c,a),y=val(c,b);return (typeof x==='string'||typeof y==='string'?String(x).localeCompare(String(y)):x-y)*st.dir}):rows;
   const show=sorted.slice(0,st.lim);const el=document.getElementById(host);
-  el.innerHTML=`<table class="tbl"><thead><tr>${cols.map(c=>`<th data-k="${c.k}" class="s ${c.num?'r':''}">${esc(c.l)}${st.sort===c.k?(st.dir<0?' ↓':' ↑'):''}</th>`).join('')}</tr></thead><tbody>${show.map((r,i)=>`<tr data-i="${i}"${onRow?' class="cl"':''}>${cols.map(c=>`<td class="${c.num?'r':''} ${c.cls||''}">${c.h?c.h(r):esc(r[c.k]??'')}</td>`).join('')}</tr>`).join('')}${foot?`<tr class="tot">${cols.map(c=>`<td class="${c.num?'r':''}">${foot[c.k]??''}</td>`).join('')}</tr>`:''}</tbody></table>${sorted.length>st.lim?`<p class="more"><button class="btn sm" data-more>Show all ${fmt(sorted.length)} rows</button></p>`:''}${!rows.length?'<div class="empty">Nothing matches the current filters.</div>':''}`;
+  el.innerHTML=`<table class="tbl"><thead><tr>${cols.map(c=>`<th data-k="${c.k}" class="s ${c.num?'r':''}">${esc(c.l)}${st.sort===c.k?(st.dir<0?' ↓':' ↑'):''}</th>`).join('')}</tr></thead><tbody>${show.map((r,i)=>`<tr data-i="${i}"${onRow?' class="cl"':''}>${cols.map(c=>`<td class="${c.num?'r':''} ${c.cls||''}">${c.h?c.h(r):esc(r[c.k]??'')}</td>`).join('')}</tr>`).join('')}${foot?`<tr class="tot">${cols.map(c=>`<td class="${c.num?'r':''} ${c.cls||''}">${foot[c.k]??''}</td>`).join('')}</tr>`:''}</tbody></table>${sorted.length>st.lim?`<p class="more"><button class="btn sm" data-more>Show all ${fmt(sorted.length)} rows</button></p>`:''}${!rows.length?'<div class="empty">Nothing matches the current filters.</div>':''}`;
   el.querySelectorAll('th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(st.sort===k)st.dir*=-1;else{st.sort=k;st.dir=cols.find(c=>c.k===k).num?-1:1}table(host,cols,rows,{key,onRow,foot})});
   if(onRow)el.querySelectorAll('tbody tr.cl').forEach(tr=>tr.onclick=()=>onRow(show[+tr.dataset.i]));
   const mb=el.querySelector('[data-more]');if(mb)mb.onclick=()=>{st.lim=1e9;table(host,cols,rows,{key,onRow,foot})};
   TBL[host].rows=sorted;
+}
+function renderCompare(){
+  const w0=S.f.to;if(w0==null)return;const ci=cmpInfo();const A=wkL(w0),B=ci.col;const n=ci.weeks.length;
+  const g=S.cmpv.g;document.querySelectorAll('#cmpGroup button').forEach(b=>b.classList.toggle('on',b.dataset.g===g));document.querySelectorAll('#cmpShow button').forEach(b=>b.classList.toggle('on',b.dataset.s===S.cmpv.s));
+  $('#cmpHead').innerHTML=`${esc(A)} <span class="muted" style="font-weight:400">vs</span> ${esc(ci.avg?'4-week average':B)}`;
+  $('#cmpSub').textContent=`${A} (${wkRange(w0)}) against ${ci.avg?ci.label+' ('+wkRange(ci.weeks[3]).split('–')[0]+'–'+wkRange(ci.weeks[0]).split('–')[1]+')':ci.label+' ('+wkRange(ci.w)+')'}. Change the week and what it is compared with at the top left. Sell-out for retail, operators and the e-shop; sell-through for IRD and Setos. All filters apply.`;
+  const bset=new Set(ci.weeks);const t0=totals(w0),t1=totalsC(ci);
+  const val=ws=>{let v=0;each(f=>{if(!ws.has(f.w)||PBY[f.p].kind==='dist'||!f.so)return;const rp=rrpOf(f.ean);if(rp)v+=f.so*rp});return v/ws.size};
+  const v0=val(new Set([w0])),v1=val(bset);
+  const k=(label,a,b,unit='')=>{const d=a-b;return kpi(label,(unit?fmtK(a)+' '+unit:fmt(a)),`<span class="dchg">${delta(pct(a,b))}</span> ${d>=0?'+':'−'}${unit?fmtK(Math.abs(d)):fmtC(Math.abs(d),ci)} vs ${unit?fmtK(b):fmtC(b,ci)} in ${esc(ci.short)}`)};
+  $('#cmpKpis').innerHTML=k('Sell-out',t0.so,t1.so)+(v0||v1?k('Sell-out value at RRP',v0,v1,'Kč'):'')+k('Channel stock',t0.invD+t0.invR,t1.invD+t1.invR)+k('Distributor sell-through',t0.st,t1.st);
+  // by partner
+  const pr=new Map(PIDS.filter(id=>E.pset.has(id)).map(id=>[id,{id,a:0,b:0,ia:0,ib:0,rep:false,repB:false}]));
+  each(f=>{const r=pr.get(f.p);if(!r)return;const u=PBY[f.p].kind==='dist'?(f.st||0):(f.so||0);if(f.w===w0){r.a+=u;r.ia+=f.inv||0;if(u||f.inv)r.rep=true}if(bset.has(f.w)){r.b+=u/n;r.ib+=(f.inv||0)/n;if(u||f.inv)r.repB=true}});
+  const prs=[...pr.values()].map(r=>({...r,d:r.a-r.b,dp:pct(r.a,r.b),di:r.ia-r.ib}));
+  $('#cmpPtSub').textContent=`Units in ${A} and ${ci.avg?'the 4-week average':B}. Distributors show sell-through. Click a partner to focus on it.`;
+  const dcell=(d,c)=>d===0||d==null?'<span class="muted">0</span>':`<span class="${d>0?'up':'down'}">${d>0?'+':'−'}${fmtC(Math.abs(d),ci)}</span>${c!=null&&isFinite(c)?` <span class="muted">${c>0?'+':'−'}${fmt(Math.abs(c))}%</span>`:''}`;
+  table('cmpPt',[{k:'id',l:'Partner',cls:'nm',h:r=>`<span class="sw2" style="background:${pColor(r.id)}"></span><b>${esc(r.id)}</b>${!r.rep?'<small>no report in '+esc(A)+'</small>':''}`},{k:'a',l:A,num:1,h:r=>`<b>${fmt(r.a)}</b>`},{k:'b',l:ci.avg?'Avg':B,num:1,h:r=>r.repB?fmtC(r.b,ci):'<span class="muted">–</span>'},{k:'d',l:'Change',num:1,h:r=>dcell(r.d,r.dp)},{k:'ia',l:'Stock '+A,num:1,h:r=>r.ia?fmt(r.ia):'<span class="muted">–</span>'},{k:'di',l:'Stock Δ',num:1,h:r=>r.ia||r.ib?dcell(r.di):'<span class="muted">–</span>'}],prs,
+    {key:'cmpPt',sort:'a',onRow:r=>togglePartner(r.id,true),foot:(()=>{const so=prs.filter(r=>PBY[r.id].kind!=='dist');return {id:'<b>Sell-out total</b><small>retail, operators, e-shop</small>',a:`<b>${fmt(sum(so.map(r=>r.a)))}</b>`,b:fmtC(sum(so.map(r=>r.b)),ci),d:dcell(sum(so.map(r=>r.d)),pct(sum(so.map(r=>r.a)),sum(so.map(r=>r.b)))),ia:fmt(sum(prs.map(r=>r.ia))),di:dcell(sum(prs.map(r=>r.di)))}})()});
+  // by product: sell-out (retail) plus distributor sell-through shown separately
+  const rows=new Map();each(f=>{const p=S.products.get(f.ean);if(!p)return;const key=g==='series'?p.series:f.ean;let r=rows.get(key);if(!r)rows.set(key,r={key,p,name:g==='series'?p.series:p.display,a:0,b:0,sta:0,stb:0,ia:0,ib:0,pa:new Set()});
+    const dist=PBY[f.p].kind==='dist';if(f.w===w0){if(dist)r.sta+=f.st||0;else{r.a+=f.so||0;if(f.so)r.pa.add(f.p)}r.ia+=f.inv||0}if(bset.has(f.w)){if(dist)r.stb+=(f.st||0)/n;else r.b+=(f.so||0)/n;r.ib+=(f.inv||0)/n}});
+  let list=[...rows.values()].filter(r=>r.a||r.b||r.sta||r.stb||r.ia||r.ib).map(r=>({...r,d:r.a-r.b,dp:pct(r.a,r.b),dst:r.sta-r.stb,di:r.ia-r.ib}));
+  const sh=S.cmpv.s;const cnt={up:list.filter(r=>r.d>0).length,down:list.filter(r=>r.d<0).length,new:list.filter(r=>r.a>0&&!r.b).length,gone:list.filter(r=>!r.a&&r.b>0).length};
+  document.querySelectorAll('#cmpShow button').forEach(b=>{const c=cnt[b.dataset.s];b.textContent=({all:'All',up:'Up',down:'Down',new:'New',gone:'Stopped'})[b.dataset.s]+(c!=null?` ${c}`:'')});
+  if(sh==='up')list=list.filter(r=>r.d>0);if(sh==='down')list=list.filter(r=>r.d<0);if(sh==='new')list=list.filter(r=>r.a>0&&!r.b);if(sh==='gone')list=list.filter(r=>!r.a&&r.b>0);
+  $('#cmpCount').textContent=`${fmt(list.length)} ${g==='series'?'series':'products'} · New = sold in ${A} but not in ${ci.avg?'the average':B}; Stopped = the other way round`;
+  table('cmpTable',[{k:'name',l:g==='series'?'Series':'Model',cls:'nm',h:r=>`<b>${esc(r.name)}</b>${g!=='series'?`<small>${esc(r.p.type)} · ${esc(r.p.ean)}${r.pa.size?' · sold by '+esc([...r.pa].join(', ')):''}</small>`:''}`},
+    {k:'a',l:'Sell-out '+A,num:1,h:r=>`<b>${fmt(r.a)}</b>`},{k:'b',l:ci.avg?'Avg':B,num:1,h:r=>fmtC(r.b,ci)},{k:'d',l:'Change',num:1,h:r=>dcell(r.d,r.dp)},
+    {k:'sta',l:'Sell-through '+A,num:1,h:r=>r.sta||r.stb?`${fmt(r.sta)} <span class="muted">(${r.dst>=0?'+':'−'}${fmtC(Math.abs(r.dst),ci)})</span>`:'<span class="muted">–</span>'},
+    {k:'ia',l:'Stock '+A,num:1,h:r=>fmt(r.ia)},{k:'di',l:'Stock Δ',num:1,h:r=>dcell(r.di)}],list,
+    {key:'cmp-'+g,sort:'d',onRow:r=>g==='series'?(S.f.series=r.name,S.cmpv.g='model',render()):openDrawer(r.p.ean)});
+  // movers: the biggest rises and falls in sell-out, by model
+  const mv=[...rows.values()].map(r=>({name:r.name,d:r.a-r.b,e:r.p.ean,ser:r.p.series})).filter(r=>r.d);const up=mv.filter(r=>r.d>0).sort((a,b)=>b.d-a.d).slice(0,8),dn=mv.filter(r=>r.d<0).sort((a,b)=>a.d-b.d).slice(0,8);
+  const items=[...dn.reverse(),...up.reverse()];
+  $('#cmpMvSub').textContent=`Change in sell-out units, ${A} vs ${ci.avg?'the 4-week average':B}. Up to 8 rises and 8 falls. Click a bar for the ${g==='series'?'series':'model'}.`;
+  if(!items.length)empty('chMovers','No change in sell-out between these weeks.');else chart('chMovers',{grid:{left:4,right:40,top:6,height:Math.min(380,items.length*26),containLabel:true},xAxis:{type:'value',...axisC(),splitLine:{lineStyle:{color:P.line}}},yAxis:{type:'category',data:items.map(x=>x.name),...axisC(),axisLabel:{color:P.fg2,fontSize:11,width:220,overflow:'truncate'}},
+    tooltip:{trigger:'item',formatter:p=>`<b>${esc(p.name)}</b><br>${p.value>0?'+':'−'}${fmtC(Math.abs(p.value),ci)} units vs ${esc(ci.short)}`},
+    series:[{type:'bar',barMaxWidth:18,data:items.map(x=>({value:+x.d.toFixed(1),itemStyle:{color:x.d>0?STAT.good:STAT.crit,borderRadius:x.d>0?[0,4,4,0]:[4,0,0,4]}})),label:{show:true,position:'right',color:P.ink2,fontSize:11,formatter:p=>(p.value>0?'+':'−')+fmtC(Math.abs(p.value),ci)}}]},
+    p=>{const x=items[p.dataIndex];if(!x)return;if(g==='series'){S.f.series=x.name;S.cmpv.g='model';render()}else openDrawer(x.e)});
 }
 function renderRunrates(){
   const w0=S.f.to;const g=S.rr.g;document.querySelectorAll('#rrGroup button').forEach(b=>b.classList.toggle('on',b.dataset.g===g));document.querySelectorAll('#rrShow button').forEach(b=>b.classList.toggle('on',b.dataset.s===S.rr.s));
@@ -616,12 +687,12 @@ function renderRunrates(){
   table('rrTable',cols,rows,{key:'rr-'+g,sort:'rr',onRow:r=>g==='series'?(S.f.series=r.series,S.rr.g='model',render()):openDrawer(r.p.ean),foot:tot});
 }
 function renderPartners(){
-  const w0=S.f.to,w1=prevW(w0);const W8=[];let k=w0;for(let i=0;i<8;i++){W8.unshift(k);k=prevW(k)}
+  const w0=S.f.to,ci=cmpInfo();const W8=[];let k=w0;for(let i=0;i<8;i++){W8.unshift(k);k=prevW(k)}
   const ag={};for(const id of PIDS)ag[id]={id,w:{},inv:0,last:null,skus:new Set()};const invRep=new Set();for(const f of S.facts.values())if(f.inv)invRep.add(f.p);
   each(f=>{const a=ag[f.p];const v=PBY[f.p].kind==='dist'?(f.st||0):(f.so||0);a.w[f.w]=(a.w[f.w]||0)+v;if(f.w===w0){a.inv+=f.inv||0;if(v>0)a.skus.add(f.ean)}if(v||f.inv)a.last=Math.max(a.last||0,f.w)});
-  const rows=PIDS.filter(id=>E.pset.has(id)).map(id=>{const a=ag[id];const rr=sum(W8.slice(4).map(w=>a.w[w]||0))/4;return {...a,kind:KINDL[PBY[id].kind],so0:a.w[w0]||0,so1:a.w[w1]||0,rr,dos:invRep.has(id)?dos(a.inv,rr):'nr',nsku:a.skus.size}});
+  const rows=PIDS.filter(id=>E.pset.has(id)).map(id=>{const a=ag[id];const rr=sum(W8.slice(4).map(w=>a.w[w]||0))/4;return {...a,kind:KINDL[PBY[id].kind],so0:a.w[w0]||0,so1:sum(ci.weeks.map(w=>a.w[w]||0))/ci.weeks.length,rr,dos:invRep.has(id)?dos(a.inv,rr):'nr',nsku:a.skus.size}});
   $('#ptHead').textContent=`Partners in ${wkL(w0)}`;
-  table('ptTable',[{k:'id',l:'Partner',h:r=>`<span class="sw2" style="background:${pColor(r.id)}"></span><b>${esc(r.id)}</b>`},{k:'kind',l:'Type'},{k:'so0',l:wkL(w0),num:1,h:r=>fmt(r.so0)},{k:'d',l:'vs '+wkL(w1),num:1,v:r=>pct(r.so0,r.so1),h:r=>{const c=pct(r.so0,r.so1);return c==null?'–':`<span class="${c>=0?'up':'down'}">${c>=0?'+':'−'}${fmt(Math.abs(c))}%</span>`}},{k:'rr',l:'Runrate',num:1,h:r=>fmt(r.rr,1)},{k:'inv',l:'Stock',num:1,h:r=>r.dos==='nr'?'<span class="muted">–</span>':fmt(r.inv)},{k:'dos',l:'Days',num:1,v:r=>r.dos==='nr'?null:r.dos,h:r=>dosTag(r.dos)},{k:'nsku',l:'SKUs sold',num:1},{k:'last',l:'Last report',num:1,h:r=>r.last?wkL(r.last):'–'}],rows,{key:'pt',sort:'so0',onRow:r=>togglePartner(r.id,true)});
+  table('ptTable',[{k:'id',l:'Partner',h:r=>`<span class="sw2" style="background:${pColor(r.id)}"></span><b>${esc(r.id)}</b>`},{k:'kind',l:'Type'},{k:'so0',l:wkL(w0),num:1,h:r=>fmt(r.so0)},{k:'d',l:'vs '+ci.short,num:1,v:r=>pct(r.so0,r.so1),h:r=>{const c=pct(r.so0,r.so1);return c==null?'–':`<span class="${c>=0?'up':'down'}">${c>=0?'+':'−'}${fmt(Math.abs(c))}%</span>`}},{k:'rr',l:'Runrate',num:1,h:r=>fmt(r.rr,1)},{k:'inv',l:'Stock',num:1,h:r=>r.dos==='nr'?'<span class="muted">–</span>':fmt(r.inv)},{k:'dos',l:'Days',num:1,v:r=>r.dos==='nr'?null:r.dos,h:r=>dosTag(r.dos)},{k:'nsku',l:'SKUs sold',num:1},{k:'last',l:'Last report',num:1,h:r=>r.last?wkL(r.last):'–'}],rows,{key:'pt',sort:'so0',onRow:r=>togglePartner(r.id,true)});
   const W=weeksBetween(S.f.from,S.f.to);
   const ds=['IRD','Setos'].filter(id=>E.pset.has(id)).map(id=>({name:id,type:'bar',stack:'st',barMaxWidth:40,itemStyle:{color:pColor(id),borderColor:P.surface,borderWidth:1.5},data:W.map(w=>ag[id].w[w]||0)}));
   if(!ds.length||!sum(ds.flatMap(s=>s.data)))empty('chDist','No distributor data in this selection.');else chart('chDist',{legend:{top:0,left:0,textStyle:{color:P.fg2},icon:'roundRect',itemWidth:10,itemHeight:10},grid:{left:4,right:8,top:36,bottom:4,containLabel:true},xAxis:{type:'category',data:W.map(wkL),...axisC()},yAxis:{type:'value',...axisC()},tooltip:{trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(255,255,255,.04)'}}},series:ds});
@@ -757,18 +828,28 @@ function closeDrawer(){$('#drawer').classList.remove('on');$('#drawer').setAttri
 
 /* ================= search ================= */
 let sugIdx=-1,sugItems=[];
+function weekHits(raw){const q=norm(raw).replace(/^(week|tyden|tydnu|wk)\s*/,'');const out=[];
+  let m=/^(\d{1,2})\.\s*(\d{1,2})\.?\s*(\d{4})?$/.exec(q);if(m){const y=m[3]?+m[3]:2000+MAINY;const d=new Date(y,+m[2]-1,+m[1]);const w=isoWeek(d);if(S.weeks.includes(w))out.push({w,why:`contains ${m[1]}.${m[2]}.`});else if(!m[3]){const w2=isoWeek(new Date(y-1,+m[2]-1,+m[1]));if(S.weeks.includes(w2))out.push({w:w2,why:`contains ${m[1]}.${m[2]}.${y-1}`})}return out}
+  m=/^w?\s*(\d{1,2})(?:\s*[\/·.\- ]\s*(\d{2}|\d{4}))?$/.exec(q.replace(/^w\s+/,'w'));if(m){const n=+m[1],y=m[2]?(+m[2])%100:null;for(const w of [...S.weeks].reverse())if(w%100===n&&(y==null||Math.floor(w/100)===y))out.push({w,why:wkRange(w)})}
+  m=/^(\d{2})w(\d{1,2})$/.exec(q);if(m){const w=(+m[1])*100+(+m[2]);if(S.weeks.includes(w))out.push({w,why:wkRange(w)})}
+  return out}
 function suggest(){
-  const q=norm($('#q').value);const box=$('#sugg');if(!q){box.style.display='none';sugItems=[];return}
-  const t=q.split(' ');const it=[];for(const p of S.products.values())if(t.every(x=>p.hay.includes(x)))it.push({k:'p',label:p.display,sub:`${p.type} · ${p.ean.startsWith('x:')?'unpaired':p.ean}`,v:p.ean});
-  const more=[];for(const id of PIDS)if(norm(id).includes(q))more.push({k:'pt',label:id,sub:'partner',v:id});
-  for(const s of new Set([...S.products.values()].map(p=>p.series)))if(norm(s).includes(q))more.push({k:'s',label:s,sub:'series',v:s});
-  const wm=/^w?(\d{1,2})$/.exec(q.replace(/\s/g,''));if(wm)for(const w of S.weeks)if(w%100===+wm[1])more.push({k:'w',label:wkL(w),sub:wkRange(w),v:w});
-  for(const o of S.orders)if(norm(o.no).includes(q))more.push({k:'o',label:o.no,sub:`e-shop order · ${o.date}`,v:o.no});
-  sugItems=[{k:'all',label:`Filter everything by “${$('#q').value}”`,sub:`${it.length} products`},...more.slice(0,6),...it.slice(0,8)];sugIdx=-1;
-  box.innerHTML=sugItems.map((s,i)=>`<button data-i="${i}" role="option">${esc(s.label)}<small>${esc(s.sub)}</small></button>`).join('');box.style.display='block';
+  const raw=$('#q').value.trim();const q=norm(raw);const box=$('#sugg');if(!q){box.style.display='none';sugItems=[];return}
+  const t=q.split(' ');const prods=[];for(const p of S.products.values())if(!p.unmatched&&t.every(x=>p.hay.includes(x)))prods.push(p);
+  const groups=[];const wk=weekHits(raw);
+  if(wk.length){const w0=S.f.to;groups.push(['Weeks',wk.slice(0,4).flatMap(({w,why},i)=>[{k:'w',label:`Show ${wkL(w)}`,sub:why,v:w},...(i===0&&w!==w0?[{k:'wc',label:`Compare ${wkL(w0)} with ${wkL(w)}`,sub:'opens Compare weeks',v:w}]:[])])])}
+  const pts=PIDS.filter(id=>norm(id).includes(q)).map(id=>({k:'pt',label:id,sub:`show only ${id}`,v:id}));if(pts.length)groups.push(['Partners',pts]);
+  const sers=[...new Set([...S.products.values()].map(p=>p.series))].filter(x=>norm(x).includes(q)).slice(0,4).map(x=>({k:'s',label:x,sub:'filter by this series',v:x}));if(sers.length)groups.push(['Series',sers]);
+  if(prods.length)groups.push(['Products',prods.slice(0,7).map(p=>({k:'p',label:p.display,sub:`${p.type} · ${p.ean.startsWith('x:')?'unpaired':p.ean}`,v:p.ean}))]);
+  const ord=S.orders.filter(o=>norm(o.no).includes(q)).slice(0,3).map(o=>({k:'o',label:o.no,sub:`e-shop order · ${o.date}`,v:o.no}));if(ord.length)groups.push(['E-shop orders',ord]);
+  const head=wk.length&&!prods.length?[]:[{k:'all',label:`Filter every tab by “${raw}”`,sub:`${prods.length} product${prods.length===1?'':'s'} match`}];
+  sugItems=[...head,...groups.flatMap(g=>g[1])];sugIdx=-1;let i=0;
+  box.innerHTML=(head.length?`<button data-i="${i++}" role="option">${esc(head[0].label)}<small>${esc(head[0].sub)}</small></button>`:'')+groups.map(([h,items])=>`<div class="sh">${esc(h)}</div>`+items.map(s=>`<button data-i="${i++}" role="option">${esc(s.label)}<small>${esc(s.sub)}</small></button>`).join('')).join('')+(sugItems.length?'':'<div class="sh">Nothing found. Try a model (X10), an EAN, a partner, W45 or a date like 24.11.</div>');
+  box.style.display='block';
 }
 function pick(i){const s=sugItems[i];if(!s)return;$('#sugg').style.display='none';
-  if(s.k==='all'){S.f.q=$('#q').value.trim();render()}else if(s.k==='p')openDrawer(s.v);else if(s.k==='pt')togglePartner(s.v,true);else if(s.k==='s'){S.f.series=s.v;render()}else if(s.k==='w'){S.f.to=s.v;S.f.autoTo=false;if(S.f.from>s.v)S.f.from=backW(s.v,11);render()}else if(s.k==='o'){S.f.q=s.v;setTab('eshop')}
+  if(s.k==='all'){S.f.q=$('#q').value.trim();render()}else if(s.k==='p')openDrawer(s.v);else if(s.k==='pt'){S.f.partners=new Set([s.v]);render()}else if(s.k==='s'){S.f.series=s.v;render()}
+  else if(s.k==='w')setWeek(s.v);else if(s.k==='wc'){S.f.cmp='wk:'+s.v;setTab('compare')}else if(s.k==='o'){S.f.q=s.v;setTab('eshop')}
   if(s.k!=='all')$('#q').value=''}
 
 /* ================= Excel in the classic runrates layout ================= */
@@ -914,7 +995,7 @@ function openMapper(rec){
 }
 
 /* ================= events ================= */
-function setTab(t){S.tab=t;render();try{history.replaceState(null,'','#'+t)}catch(e){}window.scrollTo({top:0})}
+function setTab(t){S.tab=t;render();if(!S.facts.size)try{history.replaceState(null,'','#'+t)}catch(e){}window.scrollTo({top:0})}
 async function handleFiles(fl){let arr=[...fl];const img=arr.find(f=>/^image\//.test(f.type));if(img){setTab('data');showShot(img)}arr=arr.filter(f=>!/^image\//.test(f.type));if(!arr.length)return;setTab('data');
   for(const f of arr){$('#pubMsg').textContent=`Reading ${f.name}…`;$('#uplActions').hidden=false;await tick();try{const r=await ingest(f);if(r)draft().files.push(r)}catch(e){console.error(e);draft().files.push({id:uid(),name:f.name,error:String(e.message||e),sheets:{}})}}
   $('#pubMsg').textContent='';process();render();
@@ -925,13 +1006,17 @@ document.addEventListener('dragover',e=>{e.preventDefault();$('#drop').classList
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#drop').classList.remove('over')});
 document.addEventListener('drop',e=>{e.preventDefault();$('#drop').classList.remove('over');if(e.dataTransfer?.files?.length)handleFiles(e.dataTransfer.files)});
 $('#tabs').onclick=e=>{const a=e.target.closest('a[data-t]');if(a){e.preventDefault();setTab(a.dataset.t)}};
-$('#filters').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p)togglePartner(b.dataset.p,false);else if(b.dataset.c){S.f.cats.has(b.dataset.c)?S.f.cats.delete(b.dataset.c):S.f.cats.add(b.dataset.c);render()}else if(b.id==='fQ'){S.f.q='';render()}else if(b.id==='fReset'){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';render()}};
-$('#filters').onchange=e=>{const t=e.target;if(t.id==='fSeries')S.f.series=t.value;if(t.id==='fFrom'){S.f.from=+t.value;if(S.f.from>S.f.to)S.f.to=S.f.from}if(t.id==='fTo'){S.f.to=+t.value;S.f.autoTo=false;if(S.f.from>S.f.to)S.f.from=backW(S.f.to,11)}render()};
+$('#filters').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.p)togglePartner(d.p,false);else if(d.pall){S.f.partners.clear();render()}else if(d.call){S.f.cats.clear();render()}else if(d.c){S.f.cats.has(d.c)?S.f.cats.delete(d.c):S.f.cats.add(d.c);render()}else if(d.r!=null){S.f.range=+d.r;render()}else if(b.id==='fQ'){S.f.q='';render()}else if(b.id==='fReset'){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';$('#q').value='';render()}};
+$('#filters').onchange=e=>{if(e.target.id==='fSeries'){S.f.series=e.target.value;render()}};
+$('#wSel').onchange=e=>setWeek(+e.target.value);$('#wPrev').onclick=()=>stepWeek(-1);$('#wNext').onclick=()=>stepWeek(1);$('#cSel').onchange=e=>{S.f.cmp=e.target.value;render()};
+$('#fAct').onclick=e=>{if(e.target.closest('[data-reset]')){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';$('#q').value='';render()}};
+$('#linkBtn').onclick=async()=>{writeHash();try{await navigator.clipboard.writeText(location.href);toast('Link copied. It opens this tab with the same week, comparison and filters.')}catch(e){toast('Copy the address from the browser bar: it already holds this view.')}};
+$('#cmpGroup').onclick=e=>{const b=e.target.closest('button');if(b){S.cmpv.g=b.dataset.g;render()}};$('#cmpShow').onclick=e=>{const b=e.target.closest('button');if(b){S.cmpv.s=b.dataset.s;render()}};
 $('#rrGroup').onclick=e=>{const b=e.target.closest('button');if(b){S.rr.g=b.dataset.g;renderRunrates()}};$('#rrShow').onclick=e=>{const b=e.target.closest('button');if(b){S.rr.s=b.dataset.s;renderRunrates()}};
 $('#q').oninput=suggest;$('#q').onkeydown=e=>{const n=sugItems.length;if(e.key==='ArrowDown'){sugIdx=(sugIdx+1)%n;e.preventDefault()}else if(e.key==='ArrowUp'){sugIdx=(sugIdx-1+n)%n;e.preventDefault()}else if(e.key==='Enter'){pick(sugIdx<0?0:sugIdx);e.preventDefault()}else if(e.key==='Escape')$('#sugg').style.display='none';document.querySelectorAll('#sugg button').forEach((b,i)=>b.classList.toggle('on',i===sugIdx))};
 $('#sugg').onclick=e=>{const b=e.target.closest('button');if(b)pick(+b.dataset.i)};
 document.addEventListener('click',e=>{if(!e.target.closest('.search'))$('#sugg').style.display='none'});
-document.addEventListener('keydown',e=>{if(e.key==='/'&&!/input|select|textarea/i.test(document.activeElement.tagName)){e.preventDefault();$('#q').focus()}if(e.key==='Escape'){closeDrawer();$('#mapper').classList.remove('on')}});
+document.addEventListener('keydown',e=>{const typing=/input|select|textarea/i.test(document.activeElement.tagName);if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!typing&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!$('#drawer').classList.contains('on')&&S.facts.size){e.preventDefault();stepWeek(e.key==='ArrowLeft'?-1:1);return}if(e.key==='/'&&!typing){e.preventDefault();$('#q').focus()}if(e.key==='Escape'){closeDrawer();$('#mapper').classList.remove('on')}});
 $('#dwClose').onclick=closeDrawer;
 $('#dlBtn').onclick=async()=>{const b=$('#dlBtn');b.disabled=true;const t=b.textContent;b.textContent='Building…';try{const blob=await buildExcel();download(`Runrates_OPPO_${wkCode(S.f.to)}.xlsx`,blob)}catch(e){console.error(e);toast('Could not build the Excel: '+(e.message||e),6000)}finally{b.disabled=false;b.textContent=t}};
 $('#copyBtn').onclick=async()=>{const tt=TBL.rrTable;if(!tt)return;const W=rrRows(S.rr.g)[0]?.W||[];const lines=[['Model','Partner','Series','EAN',...W.map(w=>'SO '+wkL(w)),'Runrate','Stock','Distributor stock','Retail stock','Days of stock'].join('\t'),...tt.rows.map(r=>[r.name,r.partner,r.series,r.p.ean,...r.so,r.rr.toFixed(1),r.stock,r.invD,r.invR,r.dos==null||r.dos===Infinity?'':Math.round(r.dos)].join('\t'))].join('\n');try{await navigator.clipboard.writeText(lines);toast(`Copied ${tt.rows.length} rows`)}catch(e){toast('The browser blocked copying')}};
@@ -953,8 +1038,8 @@ const discard=()=>{if(!confirm('Discard the files and changes that are not publi
 $('#rrpBtn').onclick=refreshPrices;$('#pubBtn').onclick=publish;$('#bnPublish').onclick=publish;$('#discBtn').onclick=discard;$('#bnDiscard').onclick=discard;$('#bnReview').onclick=()=>setTab('data');
 window.addEventListener('beforeunload',e=>{if(hasDraft()){e.preventDefault();e.returnValue=''}});
 window.addEventListener('resize',layoutSticky);
-window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(['overview','runrates','partners','eshop','promo','data'].includes(t)&&t!==S.tab)setTab(t)});
-{const t=location.hash.slice(1);if(['overview','runrates','partners','eshop','promo','data'].includes(t))S.tab=t}
+window.addEventListener('hashchange',()=>{if(decodeURIComponent(location.hash)===decodeURIComponent(stateHash()))return;readHash();if(S.f.autoTo||!S.weeks.includes(S.f.to)){S.f.to=S.lastSo;S.f.autoTo=true}render()});
+readHash();
 window.__rrApi={process,render,buildExcel,rrRows,eligible,matchName,totals,snapshot};
 (async()=>{const pp=loadPrices();try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}await pp;process();render()})();
 
