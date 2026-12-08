@@ -588,11 +588,13 @@ function renderOverview(){
   const rep=[...t0.rep].filter(p=>E.pset.has(p));const miss=PIDS.filter(p=>E.pset.has(p)&&!t0.rep.has(p));
   $('#lede').innerHTML=`${ch!=null?`<b>${ch>=0?'+':'−'}${fmt(Math.abs(ch))}%</b> on ${esc(ci.label)}. `:''}Channel stock of <b>${fmt(stock)}</b> units covers <b>${d===Infinity?'–':fmt(d)} days</b> at the current pace. ${rep.length} of ${E.pset.size} partners reported for ${esc(wkRange(w0))}${miss.length&&miss.length<5?`; missing ${esc(miss.join(', '))}`:''}.`;
   $('#bigWk').textContent=`${wkL(l4[3])}–${wkL(w0)}`;$('#bigNum').textContent=fmt(rr);
-  $('#bigSub').innerHTML=`${fmt(rr*4)} units in these 4 weeks ÷ 4. ${delta(pct(rr,rrp),`vs ${fmt(rrp)} a week in ${wkL(p4[3])}–${wkL(p4[0])}`)}`;
+  // the runrate is the plain average of the last four weeks, so show the four weeks it comes from
+  const per=[...l4].reverse().map(w=>`${esc(wkL(w))} <b>${fmt(soRange([w]))}</b>`).join(' + ');
+  $('#bigSub').innerHTML=`${per} = ${fmt(rr*4)} ÷ 4. ${delta(pct(rr,rrp),`vs ${fmt(rrp)} a week in ${wkL(p4[3])}–${wkL(p4[0])}`)}`;
   const W=weeksBetween(S.f.from,S.f.to);const byP=weekly('so',f=>f.p);
   const tot=W.map(w=>sum(SOP.filter(p=>E.pset.has(p)).map(p=>(byP.get(p)||{})[w]||0)));
   chart('chSpark',{grid:{left:0,right:0,top:6,bottom:0},xAxis:{type:'category',show:false,data:W.map(wkL),boundaryGap:false},yAxis:{type:'value',show:false,min:0},tooltip:{trigger:'axis',formatter:ps=>`${esc(ps[0].name)}: <b>${fmt(ps[0].value)}</b>`},
-    series:[{type:'line',data:tot,smooth:.3,symbol:'none',lineStyle:{width:2.4,color:P.accent,shadowColor:'rgba(52,232,158,.5)',shadowBlur:12},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(52,232,158,.32)'},{offset:1,color:'rgba(52,232,158,0)'}])}}]});
+    series:[{type:'line',data:tot,smooth:.3,symbol:'none',markArea:W.includes(l4[3])&&W.includes(w0)?{silent:true,itemStyle:{color:'rgba(255,255,255,.05)'},data:[[{xAxis:wkL(l4[3])},{xAxis:wkL(w0)}]]}:undefined,lineStyle:{width:2.4,color:P.accent,shadowColor:'rgba(52,232,158,.5)',shadowBlur:12},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(52,232,158,.32)'},{offset:1,color:'rgba(52,232,158,0)'}])}}]});
   const es=E.pset.has('OPPO E-shop');const esU=[...S.facts.values()].filter(f=>f.p==='OPPO E-shop'&&f.w===w0&&E.eset.has(f.ean)).reduce((a,f)=>a+(f.so||0),0);
   const sv=w=>{let v=0,u=0,c=0;each(f=>{if(f.w!==w||PBY[f.p].kind==='dist'||!f.so)return;u+=f.so;const rp=rrpOf(f.ean);if(rp){v+=f.so*rp;c+=f.so}});return {v,u,c}};const v0=sv(w0),v1=ci.weeks.map(sv).reduce((a,x)=>({v:a.v+x.v/ci.weeks.length}),{v:0});
   $('#kpis').innerHTML=kpi('Sell-out this week',fmt(t0.so),delta(ch,`vs ${fmtC(t1.so,ci)} in ${esc(ci.short)}`))+(v0.c?kpi('Sell-out value',fmtK(v0.v)+'\u00a0Kč',`${delta(pct(v0.v,v1.v),'vs '+esc(ci.short))} · at RRP, ${v0.c===v0.u?'all units priced':fmt(v0.c/v0.u*100)+'% of units priced'}`):'')+kpi('Channel stock',fmt(stock),`${fmt(t0.invD)} at distributors · ${fmt(t0.invR)} in retail`)+kpi('Days of stock',d===Infinity?'–':fmt(d),'stock ÷ 4-week runrate')+
