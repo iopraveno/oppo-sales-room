@@ -100,6 +100,16 @@ label.f input,label.f select{min-height:40px;border:1px solid var(--line-2);bord
 details.box{border:1px solid var(--line);background:var(--panel);border-radius:var(--r-lg);padding:16px 20px;margin-top:16px}
 details.box summary{cursor:pointer;font-weight:600;font-size:15px}
 .note{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+.clist{list-style:none;margin:0;padding:0;font-size:13px;line-height:1.9;color:var(--fg-2,#c4ccc7)}
+.clist .muted{display:inline-block;min-width:52px}
+#rrpTable a,#rrpSub a{color:inherit;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:2px}
+.man{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px}
+@media(max-width:900px){.man{grid-template-columns:minmax(0,1fr)}}
+.shot{border:1.5px dashed var(--line-2);border-radius:14px;min-height:240px;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:13px;padding:14px;margin-top:12px;overflow:auto;outline:none}
+.shot:focus{border-color:rgba(52,232,158,.5)}
+.shot img{max-width:100%;border-radius:8px;display:block}
+.minput{flex:1 1 240px;min-height:34px;border:1px solid var(--line-2);border-radius:10px;padding:0 11px;background:rgba(255,255,255,.04);color:var(--fg);font:inherit;font-size:14px}
+.gin{width:86px;min-height:34px;border:1px solid var(--line-2);border-radius:9px;padding:0 8px;background:rgba(255,255,255,.04);color:var(--fg);font:inherit;font-size:14px;text-align:right}
 
 /* product drawer */
 .drawer{position:fixed;inset:0 0 0 auto;width:min(760px,100vw);background:rgba(10,14,12,.97);backdrop-filter:blur(18px);border-left:1px solid var(--line-2);box-shadow:-30px 0 60px rgba(0,0,0,.5);z-index:45;transform:translateX(105%);transition:transform .25s var(--ease);display:flex;flex-direction:column}
@@ -239,7 +249,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
         <label class="f">Your name<input id="uName" autocomplete="name" placeholder="e.g. Matyáš"></label>
         <label class="f" id="uKeyL">Upload password<input id="uKey" type="password" autocomplete="current-password"></label>
       </div>
-      <div class="drop" id="drop" tabindex="0" role="button"><b>Drop files here</b> or click to choose<br><span class="muted" style="font-size:12.5px">IRD, Setos + iSpace, Mobil Pohotovost, Hurá Mobil, Fast, O2, Orange, Alza, e-shop export, promotion plan, or the Runrates workbook for history</span></div>
+      <div class="drop" id="drop" tabindex="0" role="button"><b>Drop files here</b> or click to choose<br><span class="muted" style="font-size:12.5px">IRD, Setos + iSpace, Mobil Pohotovost, Hurá Mobil, Fast, O2, Alza, e-shop orders and e-shop stock (Depoto), promotion plan, or the Runrates workbook for history. Orange is typed in below from its screenshot</span></div>
       <input type="file" id="fileIn" multiple hidden accept=".xlsx,.xls,.xlsm,.csv,.txt">
       <div class="files" id="fileList"></div>
       <div id="changes"></div>
@@ -247,19 +257,21 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
     </div>
     <div class="card" style="margin-top:16px"><div class="card-head"><div><h3>Report coverage</h3><p class="sub">Which partner reported which week. Filled = sell-out or sell-through and stock, light = only one of them.</p></div></div><div class="tbl-wrap" id="covTable"></div></div>
     <div class="card" id="unmBox" style="margin-top:16px" hidden><div class="card-head"><div><h3>Products to pair</h3><p class="sub">These names didn't match a known product. Pair them once; it applies to past and future weeks after you publish.</p></div></div><div class="tbl-wrap" id="unmTable"></div></div>
+    <div class="card" id="rrpBox" style="margin-top:16px"><div class="card-head"><div><h3>Official prices from oppo.com</h3><p class="sub" id="rrpSub"></p></div><button class="btn sm" id="rrpBtn">Refresh now</button></div><div class="tbl-wrap" id="rrpTable"></div><div id="rrpChanges"></div></div>
     <div class="card" id="newBox" style="margin-top:16px" hidden><div class="card-head"><div><h3>New products</h3><p class="sub">EANs that weren't in the Runrates mapping. They are counted under their own name and category.</p></div></div><div class="tbl-wrap" id="newTable"></div></div>
     <div class="card" style="margin-top:16px"><div class="card-head"><div><h3>Update history</h3><p class="sub">The last 30 published versions. Restoring one publishes it again as a new version.</p></div></div><div class="tbl-wrap" id="histTable"></div></div>
     <details class="box" id="exBox"><summary id="exSum">Rows left out during cleaning</summary><div class="tbl-wrap" id="exTable" style="margin-top:10px"></div></details>
-    <details class="box"><summary>Add rows by hand (e.g. a partner sent a screenshot)</summary>
-      <div class="row2" style="margin-top:12px">
-        <label class="f">Partner<select id="mPartner"></select></label>
-        <label class="f">Week<select id="mWeek"></select></label>
-        <label class="f">Product<input id="mProd" list="prodList" placeholder="Model or EAN"></label>
-        <label class="f">Sell-out (units)<input id="mSo" type="number" inputmode="numeric"></label>
-        <label class="f">Stock (units)<input id="mInv" type="number" inputmode="numeric"></label>
+    <details class="box" id="manBox"><summary>Type in a partner's week by hand (Orange sends a screenshot)</summary>
+      <div class="man">
+        <div>
+          <div class="row2" style="margin-top:12px"><label class="f">Partner<select id="mPartner"></select></label><label class="f">Week<select id="mWeek"></select></label></div>
+          <div class="tbl-wrap" id="manGrid" style="margin-top:12px"></div>
+          <div class="tools" style="margin:10px 0 0"><input id="mProd" class="minput" list="prodList" placeholder="Add another product: model or EAN"><button class="btn sm" id="mAddProd">Add product</button></div>
+          <datalist id="prodList"></datalist>
+          <p style="margin:12px 0 0"><button class="btn" id="mAdd">Add to the update</button> <span class="muted" id="mMsg" style="font-size:12.5px"></span></p>
+        </div>
+        <div class="shot" id="shot" tabindex="0">Paste the screenshot here (Ctrl+V / ⌘V) or drop the image, so it sits next to the numbers while you type. It is not uploaded anywhere.</div>
       </div>
-      <datalist id="prodList"></datalist>
-      <p style="margin:12px 0 0"><button class="btn" id="mAdd">Add to the update</button> <span class="muted" id="mMsg" style="font-size:12.5px"></span></p>
     </details>
     <details class="box"><summary>Cleaning rules (shared by the whole team)</summary>
       <div class="row2" style="margin-top:12px">

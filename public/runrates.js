@@ -58,11 +58,12 @@ const pColor=id=>PBY[id]?PBY[id].color:P.ink2;
 const STAT={crit:'#ff6b6b',good:'#34e89e',ser:'#ffa26b'};
 
 /* ================= state ================= */
-const DEF_SET={isp:'FAST ČR, NetComp, Jswin',mp:'PROMO, zánovní, použitý, rozbal, bazar',hura:'BAZ, ROZ',dom:'oppo-aed1.cz, oppo.com',low:14,high:60};
+const DEF_SET={isp:'FAST, NetComp, Alza, Jswin',mp:'PROMO, zánovní, použitý, rozbal, bazar',hura:'BAZ, ROZ',dom:'oppo-aed1.cz, oppo.com',low:14,high:60};
 const S={base:null,meta:null,draft:null,files:[],products:new Map(),facts:new Map(),orders:[],promos:[],ird:[],unm:[],excl:[],newModels:[],src:[],changes:[],
  aliases:{},set:{...DEF_SET},mappers:{},mpMap:{},f:{partners:new Set(),cats:new Set(),series:'',from:null,to:null,q:''},tab:'overview',weeks:[],rr:{g:'model',s:'all'},batchWeek:null,manual:[]};
 const draft=()=>S.draft||(S.draft={files:[],master:null,manual:[],aliases:{},mappers:{},settings:null});
 const hasDraft=()=>!!S.draft&&(S.draft.files.length||S.draft.master||S.draft.manual.length||Object.keys(S.draft.aliases).length||Object.keys(S.draft.mappers).length||S.draft.settings);
+S.man={p:'Orange',w:null,extra:{}};S.prices={items:[],changes:[],fetchedAt:null};S.rrp=new Map();S.priceRows=[];
 window.__rr=S;
 
 /* ================= product matching ================= */
@@ -161,7 +162,8 @@ const H={
  o2:{label:/^popisky radku$|^row labels$/,so:/^sales total$/,inv:/^stock total$/},
  orange:{sku:/^sku$/,wk:/^sum of \d{1,2}_\d{2}$/,inv:/^invent/},
  mp:{qty:/^quantity$/,price:/^price( with vat)?$/},
- alza:{ean:/^ean$/,so:/^so total$|^prodej( ks)?$|^sell-?out( total)?$/,inv:/^stock$|^sklad( ks)?$|^skladem$/},
+ alza:{ean:/^ean$/,so:/^so total$|^mnozstvi vydej$|^prodej( ks)?$|^sell-?out( total)?$/,inv:/^stock$|^mnozstvi skladem konec$|^sklad( ks)?$|^skladem$/},
+ esstock:{name:/^nazev$/,ean:/^ean$/,stock:/^skladem \(ks\)$/},
 };
 const sig=aoa=>{const r=(aoa||[]).find(x=>x&&x.filter(v=>v!=null&&v!=='').length>=2)||[];return r.map(norm).filter(Boolean).join('|')};
 function findAny(rec,spec,req){for(const [s,aoa] of Object.entries(rec.sheets)){const h=hdrFind(aoa,spec,req);if(h)return {sheet:s,aoa,...h}}return null}
@@ -176,6 +178,7 @@ function detect(rec){
   if(findAny(rec,H.o2))return {kind:'o2',label:'O2 (operator pivot)'};
   if(findAny(rec,H.orange))return {kind:'orange',label:'Orange (supplier report)'};
   if(findAny(rec,H.mp))return {kind:'mp',label:'Mobil Pohotovost'};
+  if(findAny(rec,H.esstock))return {kind:'esstock',label:'E-shop stock (Depoto)'};
   if(findAny(rec,H.alza,['ean','so']))return {kind:'alza',label:'Alza'};
   for(const [s,aoa] of Object.entries(rec.sheets)){const m=S.mappers[sig(aoa)];if(m)return {kind:'generic',label:`${m.partner} (saved column mapping)`,map:{...m,sheet:s}}}
   return {kind:'unknown',label:'Not recognised'};
@@ -246,7 +249,7 @@ function resolve(res,name,ean,partner){
   res.unm.push({name,partner});return 'x:'+norm(name);
 }
 function skipZero(res,e,name,p,vals){if(e.startsWith('x:')&&!Object.values(vals).some(v=>v)){res.unm=res.unm.filter(u=>u.name!==name);res.excl.push({partner:p,name,reason:'Unknown model with no sales and no stock',qty:0});return true}return false}
-function fact(res,p,w,ean,name,vals){ensureProduct(ean,name,p);res.facts.push({p,w,ean,...vals})}
+function fact(res,p,w,ean,name,vals){if(ean&&!ean.startsWith('x:')&&!S.products.has(ean)&&!Object.values(vals).some(v=>v)){res.excl.push({partner:p,name,reason:'Not in the mapping, no sales and no stock',qty:0});return}ensureProduct(ean,name,p);res.facts.push({p,w,ean,...vals})}
 const KINDS={
  ird:{week(rec){const h=findAny(rec,{model:/^model$/,ean:/^partno2$/,qty:/^quantity sold$/,date:/^invoice date$/});if(!h)return fileWeek(rec.name);return mode(rowsAfter(h.aoa,h).map(r=>{const d=localDay(r[h.idx.date]);return d?isoWeek(d):null}))||fileWeek(rec.name)},
   parse(rec,wk){const res=Res('IRD',wk);const h=findAny(rec,{...H.ird,si:/^delivery$/},Object.keys(H.ird));const ix=h.idx;
@@ -305,11 +308,16 @@ const KINDS={
    for(const r of rowsAfter(h.aoa,h)){const sku=String(r[h.idx.sku]??'').trim();if(!sku||/total/i.test(sku)||r.some(v=>/total$/i.test(String(v||''))))continue;const so=num(r[col])||0,inv=num(r[h.idx.inv])||0;const e=resolve(res,sku,'','Orange');if(skipZero(res,e,sku,'Orange',{so,inv}))continue;const p=S.products.get(e);const nm=p&&!p.unmatched?p.name:sku;
      fact(res,'Orange',wk,e,nm,{so,inv});res.src.push({partner:'Orange',w:wk,scope:'all',row:[e.startsWith('x:')?null:+e,nm,inv,so]})}
    return res}},
- alza:{week(rec){return fileWeek(rec.name)},
-  parse(rec,wk){const res=Res('Alza',wk);const h=findAny(rec,{...H.alza,code:/produktove cislo|^kod/,name:/nazev|^produkt$|^model/,cz:/^so cz$/,sk:/^so sk$/,hu:/^so hu$/},['ean','so']);const ix=h.idx;
+ alza:{week(rec){const h=findAny(rec,{...H.alza,start:/^zacatek$|^od$/},['ean','so','start']);if(h){const d=mode(rowsAfter(h.aoa,h).map(r=>{const x=localDay(r[h.idx.start]);return x?isoWeek(x):null}));if(d)return d}return fileWeek(rec.name)},
+  parse(rec,wk){const res=Res('Alza',wk);const h=findAny(rec,{...H.alza,code:/produktove cislo|^kod/,name:/nazev/,name2:/^produkt$|^model/,cz:/^so cz$|^prodej cz$/,sk:/^so sk$|^prodej sk$/,hu:/^so hu$|^prodej hu$/},['ean','so']);const ix=h.idx;if(ix.name==null)ix.name=ix.name2;
    for(const r of rowsAfter(h.aoa,h)){const ean=eanOf(r[ix.ean]);const name=String(r[ix.name]??'').trim();if(!ean&&!name)continue;const so=num(r[ix.so])||0,inv=ix.inv!=null?num(r[ix.inv])||0:0;const e=resolve(res,name,ean,'Alza');
      fact(res,'Alza',wk,e,name,{so,inv});res.src.push({partner:'Alza',w:wk,scope:'all',row:[ix.code!=null?r[ix.code]:null,ean?+ean:null,name,so,inv,ix.cz!=null?num(r[ix.cz]):null,ix.sk!=null?num(r[ix.sk]):null,ix.hu!=null?num(r[ix.hu]):null]})}
    return res}},
+ esstock:{week(rec){return fileWeek(rec.name)},
+  parse(rec,wk){const res=Res('OPPO E-shop',wk);const h=findAny(rec,{...H.esstock,virt:/^virtualni produkt$/});const ix=h.idx;res.scope='Inventory';
+   for(const r of rowsAfter(h.aoa,h)){if(ix.virt!=null&&/^ano|^yes/i.test(String(r[ix.virt]||'')))continue;const name=String(r[ix.name]??'').trim(),ean=eanOf(r[ix.ean]);if(!name&&!ean)continue;const inv=num(r[ix.stock])||0;
+     const e=resolve(res,name,ean,'OPPO E-shop');if(skipZero(res,e,name,'OPPO E-shop',{inv}))continue;fact(res,'OPPO E-shop',wk,e,name,{inv})}
+   res.src.push({partner:'OPPO E-shop',w:wk,scope:'Inventory'});return res}},
  eshop:{week(rec){const h=findAny(rec,H.eshop);return mode(rowsAfter(h.aoa,h).map(r=>{const d=localDay(r[h.idx.date]);return d?isoWeek(d):null}))},
   parse(rec){const h=findAny(rec,{...H.eshop,status:/^order status$/,pay:/^order payment method$/,paid:/^order paid$/,refund:/^order refunded$/,grand:/^order grand total$/,disc:/^order discount$/,mail:/^e-?mail$/,prov:/^province$/,sku:/^item sku$/,qty:/^item qty ordered$/,price:/^item price$/,itot:/^item discounted total$/,promo:/^promo code/,tag:/^order tag$/},['order','item','date']);const ix=h.idx;
    const res=Res('OPPO E-shop',null);res.weeks=new Set();const doms=list(S.set.dom);const byNo=new Map();let last=null;
@@ -327,7 +335,7 @@ const KINDS={
        fact(res,'OPPO E-shop',o.w,e,it.name,{so:it.qty,rev:it.total,ord:seen.has(e)?0:1});seen.add(e)}}
    res.orders=[...byNo.values()];
    const agg=new Map();for(const f of res.facts){const k=f.w+'|'+f.ean;const a=agg.get(k)||{w:f.w,ean:f.ean,so:0,rev:0,ord:0};a.so+=f.so;a.rev+=f.rev;a.ord+=f.ord;agg.set(k,a)}
-   for(const a of agg.values()){const p=S.products.get(a.ean);res.src.push({partner:'OPPO E-shop',w:a.w,scope:'all',row:[a.ean.startsWith('x:')?null:+a.ean,p?p.name:a.ean.slice(2),a.so,Math.round(a.rev*100)/100,a.ord]})}
+   for(const a of agg.values()){const p=S.products.get(a.ean);res.src.push({partner:'OPPO E-shop',w:a.w,scope:'Sell-Out',row:[a.ean.startsWith('x:')?null:+a.ean,p?p.name:a.ean.slice(2),a.so,Math.round(a.rev*100)/100,a.ord]})}
    return res}},
  generic:{week(rec){return fileWeek(rec.name)},
   parse(rec,wk){const m=rec.det.map;const P=m.partner;const res=Res(P,wk);const aoa=rec.sheets[m.sheet]||Object.values(rec.sheets)[0];const g=k=>m[k]!=null&&m[k]!==''?+m[k]:null;
@@ -374,7 +382,8 @@ function process(){
   S.orders=[...(B.orders||[])];S.promos=[...(B.promos||[])];S.ird=[...(B.ird||[])];S.excl=D.files.length?[]:[...(B.excl||[])];
   S.files=D.files;const recs=S.files.filter(r=>!r.error);
   for(const r of recs){if(!r.det)r.det=detect(r);r.auto=null;const K=KINDS[r.det.kind];if(K&&K.week){try{r.auto=K.week(r)}catch(e){r.auto=null}}}
-  S.batchWeek=mode(recs.filter(r=>['ird','denni','fast','o2','orange'].includes(r.det.kind)).map(r=>r.auto))||mode(recs.filter(r=>r.det.kind!=='eshop').map(r=>r.auto))||lastDoneWeek();
+  const fromFiles=mode(recs.filter(r=>['ird','denni','fast','o2','orange','alza'].includes(r.det.kind)).map(r=>r.auto))||mode(recs.filter(r=>r.det.kind!=='eshop').map(r=>r.auto));
+  S.batchWeek=fromFiles||lastDoneWeek();S.batchFrom=fromFiles?'files':'last';
   MAINY=Math.floor(S.batchWeek/100);
   const results=[];const newIrd=[];let newPromos=null;
   for(const r of recs){const K=KINDS[r.det.kind];r.res=null;if(!K)continue;
@@ -388,11 +397,11 @@ function process(){
   if(newIrd.length){const wks=new Set(newIrd.map(l=>l.w));S.ird=S.ird.filter(l=>!wks.has(l.w)).concat(newIrd)}
   // replace the partner-week blocks (or the stock / sell-out half for Mobil Pohotovost) that the new files supply
   const repl=new Set();for(const res of results)for(const s of res.src)repl.add(s.partner+'|'+s.w+'|'+s.scope);
-  for(const res of results)for(const f of res.facts)if(f.p==='OPPO E-shop'||f.p==='iSpace')repl.add(f.p+'|'+f.w+'|all');
-  const sumU=(map,p,w)=>{let u=0,n=0;for(const f of map.values())if(f.p===p&&f.w===w){u+=(PBY[p].kind==='dist'?f.st:f.so)||0;n++}return {u,n}};
+  for(const res of results)for(const f of res.facts){if(f.p==='iSpace')repl.add(f.p+'|'+f.w+'|all');if(f.p==='OPPO E-shop'&&f.so!=null)repl.add(f.p+'|'+f.w+'|Sell-Out')}
+  const sumU=(map,p,w)=>{let u=0,n=0,i=0;for(const f of map.values())if(f.p===p&&f.w===w){u+=(PBY[p].kind==='dist'?f.st:f.so)||0;i+=f.inv||0;n++}return {u,n,i}};
   const touchedManual=new Set(D.manual.map(m=>m.p+'|'+m.w));const touched=new Set([...repl].map(k=>k.split('|').slice(0,2).join('|')).concat([...touchedManual]));
   const pre={};for(const k of touched){const [p,w]=k.split('|');pre[k]=sumU(before,p,+w)}
-  for(const [k,f] of facts){if(repl.has(f.p+'|'+f.w+'|all')){facts.delete(k);continue}if(repl.has(f.p+'|'+f.w+'|Inventory'))delete f.inv;if(repl.has(f.p+'|'+f.w+'|Sell-Out'))delete f.so}
+  for(const [k,f] of facts){if(repl.has(f.p+'|'+f.w+'|all')){facts.delete(k);continue}if(repl.has(f.p+'|'+f.w+'|Inventory'))delete f.inv;if(repl.has(f.p+'|'+f.w+'|Sell-Out')){delete f.so;delete f.rev;delete f.ord}}
   for(const res of results){for(const f of res.facts){if(f.w!=null)addFact(facts,f.p,f.w,f.ean,f)}S.src.push(...res.src);S.excl.push(...res.excl.map(x=>({...x,file:res.file})))}
   for(const m of D.manual){const k=m.p+'|'+m.w+'|'+m.ean;const g=facts.get(k)||{p:m.p,w:m.w,ean:m.ean};const dist=PBY[m.p].kind==='dist';if(m.so!=null){if(dist)g.st=m.so;else g.so=m.so}if(m.inv!=null)g.inv=m.inv;facts.set(k,g);}
   // pairings made in the dashboard re-key unpaired names, in history too
@@ -410,13 +419,46 @@ function process(){
   const soW=[...S.facts.values()].filter(f=>f.so&&SOP.includes(f.p)).map(f=>f.w);const lastSo=soW.length?Math.max(...soW):sorted[sorted.length-1];
   if(S.f.to==null||!S.weeks.includes(S.f.to)||(hasDraft()&&S.f.autoTo))S.f.to=lastSo??null,S.f.autoTo=true;
   if(S.f.from==null||!S.weeks.includes(S.f.from)||S.f.from>S.f.to)S.f.from=S.f.to!=null?Math.max(backW(S.f.to,11),S.weeks[0]):null;
+  computeRrp();
 }
 function snapshot(){
   return {v:1,savedAt:new Date().toISOString(),
     products:[...S.products.values()].map(p=>({ean:p.ean,name:p.name,model:p.model||'',type:p.type,inMapping:p.inMapping!==false&&!p.unmatched,unmatched:!!p.unmatched})),
     mpMap:S.mpMap,facts:[...S.facts.values()].map(f=>[f.p,f.w,f.ean,f.si??null,f.st??null,f.so??null,f.inv??null,f.rev!=null?Math.round(f.rev*100)/100:null,f.ord??null]),
-    orders:S.orders,promos:S.promos,ird:S.ird,aliases:S.aliases,mappers:S.mappers,settings:S.set,excl:S.excl.slice(0,500)};
+    orders:S.orders,promos:S.promos,ird:S.ird,aliases:S.aliases,mappers:S.mappers,settings:{...((S.base&&S.base.settings)||{}),...((S.draft&&S.draft.settings)||{})},excl:S.excl.slice(0,500)};
 }
+
+/* ================= official prices (oppo.com/cz/store) ================= */
+// The store lists one price per model (its base version). A web item and an EAN belong together when they
+// are the same kind of product and share the same model tokens: numbers (x10, 12a, 80w), the model words
+// (pro, max, ultra, fs, air, s…) and the accessory type (aramid, quicksand, teleconvertor…). Colours,
+// storage and marketing words don't count. Bigger storage versions take the Standard RRP from the promotion plan.
+const MODW=new Set(['pro','max','ultra','fs','f','air','s','flip','plus','lite','neo','mini']);
+const ACCT=new Set(['aramid','quicksand','teleconvertor','explorer','transparent','adapter','charger','cable','cover']);
+function priceSig(name){const t=toks(name);if(/^1\d$/.test(t[0]||''))t[0]='reno'+t[0];return new Set(t.filter(w=>(/\d/.test(w)&&!/^\d+(gb|tb|m)$/.test(w))||MODW.has(w)||ACCT.has(w)))}
+const setEq=(a,b)=>a.size===b.size&&[...a].every(x=>b.has(x));
+const romOf=p=>[...(p.m?.storage||[])].map(s=>parseInt(s)*(/tb$/.test(s)?1024:1)).filter(x=>x>=64).sort((a,b)=>b-a)[0]||null;
+function computeRrp(){
+  S.rrp=new Map();const items=S.prices?.items||[];
+  const prods=[...S.products.values()].filter(p=>!p.unmatched&&p.m).map(p=>({p,sig:priceSig(p.name||p.model||'')}));
+  const rows=items.map(it=>({...it,kind:prep(it.name).kind,sig:priceSig(it.name),eans:[],close:false,baseOnly:[]}));
+  const taken=new Set();
+  for(const r of rows)for(const x of prods)if(x.p.type===r.kind&&x.sig.size&&setEq(r.sig,x.sig)){r.eans.push(x.p.ean);taken.add(x.p.ean)}
+  // second pass: a product named more loosely than the store ("Data Cable" for "Cable 8A") pairs with the one unused store item that covers it
+  for(const x of prods){if(taken.has(x.p.ean)||!x.sig.size)continue;const c=rows.filter(r=>!r.eans.length&&r.kind===x.p.type&&[...x.sig].every(t=>r.sig.has(t)));if(c.length===1){c[0].eans.push(x.p.ean);c[0].close=true;taken.add(x.p.ean)}}
+  for(const r of rows){const ps=r.eans.map(e=>S.products.get(e));const roms=ps.map(romOf).filter(Boolean);const base=roms.length?Math.min(...roms):null;
+    for(const p of ps){const rom=romOf(p);if(base&&rom&&rom>base&&(p.type==='Phone'||p.type==='Tablet')){r.baseOnly.push(p.ean);continue}S.rrp.set(p.ean,{rrp:r.rrp,price:r.price,src:'oppo.com',name:r.name,url:r.url,promoCode:r.promoCode,soldOut:r.soldOut,close:r.close})}}
+  // Standard RRP from the promotion plan for everything the store doesn't price (e.g. 512 GB versions)
+  for(const pr of S.promos){if(pr.std==null)continue;for(const e of pr.eans){const o=S.rrp.get(e);if(!o)S.rrp.set(e,{rrp:pr.std,price:null,src:'promotion plan',name:pr.prod});else if(o.src==='oppo.com'&&o.rrp!==pr.std)o.plan=pr.std}}
+  S.priceRows=rows;
+}
+const rrpOf=e=>S.rrp.get(e)?.rrp??null;
+async function loadPrices(){try{const r=await fetch('/api/prices',{cache:'no-store'});if(r.ok)S.prices=await r.json()}catch(e){}}
+async function refreshPrices(){const b=$('#rrpBtn');b.disabled=true;b.textContent='Reading oppo.com…';
+  try{const r=await fetch('/api/prices',{method:'POST',headers:{'x-by':encodeURIComponent($('#uName').value||load('name','')||'')}});const j=await r.json().catch(()=>({}));
+    if(r.status===401){location.href='/login?next=/runrates';return}
+    if(!r.ok)throw new Error(j.error||('HTTP '+r.status));S.prices=j;computeRrp();render();toast(j.fresh?'Prices were read a moment ago, showing those.':`Read ${j.items.length} prices from oppo.com.`)}
+  catch(e){toast(`Could not read oppo.com (${e.message||e}). The saved prices stay as they were.`,6000)}finally{b.disabled=false;b.textContent='Refresh now'}}
 
 /* ================= analytics ================= */
 let E={pset:new Set(),eset:new Set()};
@@ -435,11 +477,11 @@ function rrRows(group){
   const w0=S.f.to;if(w0==null)return [];const W=[];let k=w0;for(let i=0;i<8;i++){W.unshift(k);k=prevW(k)}const Wi=Object.fromEntries(W.map((w,i)=>[w,i]));
   const rows=new Map();
   each(f=>{const i=Wi[f.w];if(i==null)return;const p=S.products.get(f.ean);if(!p)return;const key=group==='series'?p.series:group==='partner'?f.ean+'|'+f.p:f.ean;
-    let r=rows.get(key);if(!r){r={key,p,partner:group==='partner'?f.p:'',series:p.series,so:Array(8).fill(0),invD:0,invR:0,si:0,st:0,nP:new Set()};rows.set(key,r)}
-    const kd=PBY[f.p].kind;if(kd!=='dist')r.so[i]+=f.so||0;else r.so[i]+=group==='partner'?(f.st||0):0;
+    let r=rows.get(key);if(!r){r={key,p,partner:group==='partner'?f.p:'',series:p.series,so:Array(8).fill(0),vs:Array(8).fill(0),invD:0,invR:0,si:0,st:0,nP:new Set()};rows.set(key,r)}
+    const kd=PBY[f.p].kind;const u=kd!=='dist'?(f.so||0):group==='partner'?(f.st||0):0;r.so[i]+=u;const rp=rrpOf(f.ean);if(rp)r.vs[i]+=u*rp;
     if(i===7){if(kd==='dist')r.invD+=f.inv||0;else r.invR+=f.inv||0;r.si+=f.si||0;r.st+=f.st||0}
     if((f.so||f.inv)&&i===7)r.nP.add(f.p)});
-  const out=[...rows.values()].map(r=>{const rr=sum(r.so.slice(4))/4,pr=sum(r.so.slice(0,4))/4,stock=r.invD+r.invR;return {...r,W,rr,pr,chg:pct(rr,pr),stock,dos:dos(stock,rr),wos:rr>0?stock/rr:null,last:r.so[7],name:group==='series'?r.series:r.p.display}});
+  const out=[...rows.values()].map(r=>{const rr=sum(r.so.slice(4))/4,pr=sum(r.so.slice(0,4))/4,stock=r.invD+r.invR;const rrp=group==='series'?null:rrpOf(r.p.ean);const val=sum(r.vs.slice(4))/4;return {...r,W,rr,pr,chg:pct(rr,pr),stock,dos:dos(stock,rr),wos:rr>0?stock/rr:null,last:r.so[7],name:group==='series'?r.series:r.p.display,rrp,val:val||(rrp===null&&group!=='series'?null:val)}});
   return out;
 }
 
@@ -513,8 +555,9 @@ function renderOverview(){
   chart('chSpark',{grid:{left:0,right:0,top:6,bottom:0},xAxis:{type:'category',show:false,data:W.map(wkL),boundaryGap:false},yAxis:{type:'value',show:false,min:0},tooltip:{trigger:'axis',formatter:ps=>`${esc(ps[0].name)}: <b>${fmt(ps[0].value)}</b>`},
     series:[{type:'line',data:tot,smooth:.3,symbol:'none',lineStyle:{width:2.4,color:P.accent,shadowColor:'rgba(52,232,158,.5)',shadowBlur:12},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(52,232,158,.32)'},{offset:1,color:'rgba(52,232,158,0)'}])}}]});
   const es=E.pset.has('OPPO E-shop');const esU=[...S.facts.values()].filter(f=>f.p==='OPPO E-shop'&&f.w===w0&&E.eset.has(f.ean)).reduce((a,f)=>a+(f.so||0),0);
-  $('#kpis').innerHTML=kpi('Sell-out this week',fmt(t0.so),delta(ch,`vs ${fmt(t1.so)} in ${wkL(w1)}`))+kpi('Channel stock',fmt(stock),`${fmt(t0.invD)} at distributors · ${fmt(t0.invR)} in retail`)+kpi('Days of stock',d===Infinity?'–':fmt(d),'stock ÷ 4-week runrate')+
-    kpi('Distributor sell-through',fmt(t0.st),`${delta(pct(t0.st,t1.st))} · IRD sell-in ${fmt(t0.si)}`)+(es?kpi('E-shop revenue',fmtK(t0.rev)+'\u00a0Kč',`${fmt(t0.ord)} orders · ${fmt(esU)} units`):'');
+  const sv=w=>{let v=0,u=0,c=0;each(f=>{if(f.w!==w||PBY[f.p].kind==='dist'||!f.so)return;u+=f.so;const rp=rrpOf(f.ean);if(rp){v+=f.so*rp;c+=f.so}});return {v,u,c}};const v0=sv(w0),v1=sv(w1);
+  $('#kpis').innerHTML=kpi('Sell-out this week',fmt(t0.so),delta(ch,`vs ${fmt(t1.so)} in ${wkL(w1)}`))+(v0.c?kpi('Sell-out value',fmtK(v0.v)+'\u00a0Kč',`${delta(pct(v0.v,v1.v))} at RRP · ${v0.c===v0.u?'all units priced':fmt(v0.c/v0.u*100)+'% of units priced'}`):'')+kpi('Channel stock',fmt(stock),`${fmt(t0.invD)} at distributors · ${fmt(t0.invR)} in retail`)+kpi('Days of stock',d===Infinity?'–':fmt(d),'stock ÷ 4-week runrate')+
+    kpi('Distributor sell-through',fmt(t0.st),`${delta(pct(t0.st,t1.st))} · IRD sell-in ${fmt(t0.si)}`)+(es&&(t0.rev||esU)?kpi('E-shop revenue',fmtK(t0.rev)+'\u00a0Kč',`${fmt(t0.ord)} orders · ${fmt(esU)} units`):'');
   const sers=SOP.filter(p=>E.pset.has(p)&&byP.has(p)).map(p=>({name:p,type:'bar',stack:'so',barMaxWidth:44,itemStyle:{color:pColor(p),borderColor:P.surface,borderWidth:1.5,borderRadius:0},emphasis:{focus:'series'},data:W.map(w=>byP.get(p)[w]||0)}));
   if(!sers.length)empty('chWeekly','No sell-out in this selection.');else{
     sers.push({name:'Total',type:'line',data:tot,symbol:'none',lineStyle:{opacity:0},label:{show:true,position:'top',color:P.ink,fontSize:11,fontWeight:600,formatter:p=>p.value?fmt(p.value):''},tooltip:{show:false},silent:true});
@@ -560,14 +603,16 @@ function renderRunrates(){
   if(sh==='selling')rows=rows.filter(r=>r.rr>0);if(sh==='stock')rows=rows.filter(r=>r.stock>0);if(sh==='risk')rows=rows.filter(r=>r.dos!=null&&r.dos!==Infinity&&r.dos<S.set.low);
   if(g!=='partner')rows=rows.filter(r=>sum(r.so)||r.stock);
   const W=rows[0]?.W||[];$('#rrHead').textContent=`Runrates as of ${wkL(w0)}`;
-  $('#rrSub').textContent=`Runrate = average weekly sell-out over the last four weeks${W.length?` (${wkL(W[4])}–${wkL(W[7])})`:''}. Stock is what partners reported for ${wkL(w0)}; days of stock = stock ÷ runrate × 7.${g==='partner'?' Distributor rows show sell-through.':''}`;
+  $('#rrSub').textContent=`Runrate = average weekly sell-out over the last four weeks${W.length?` (${wkL(W[4])}–${wkL(W[7])})`:''}. Stock is what partners reported for ${wkL(w0)}; days of stock = stock ÷ runrate × 7. Value / wk = runrate at the official RRP in CZK incl. VAT (oppo.com, or the promotion plan where marked p).${g==='partner'?' Distributor rows show sell-through.':''}`;
   $('#rrCount').textContent=`${fmt(rows.length)} rows`;
   const cols=[{k:'name',l:g==='series'?'Series':'Model',cls:'nm',h:r=>`<b>${esc(r.name)}</b>${g!=='series'?`<small>${esc(r.p.type)} · ${esc(r.p.ean.startsWith('x:')?'unpaired name':r.p.ean)}</small>`:''}`}];
   if(g==='partner')cols.push({k:'partner',l:'Partner',h:r=>`<span class="sw2" style="background:${pColor(r.partner)}"></span>${esc(r.partner)}`});
   W.slice(4).forEach((w,i)=>cols.push({k:'w'+i,l:wkL(w),num:1,v:r=>r.so[4+i],h:r=>fmt(r.so[4+i])}));
-  cols.push({k:'tr',l:'8 weeks',h:r=>spark(r.so)},{k:'rr',l:'Runrate',num:1,h:r=>`<b>${fmt(r.rr,1)}</b>`},{k:'chg',l:'vs prev 4w',num:1,h:r=>r.chg==null?'–':`<span class="${r.chg>=0?'up':'down'}">${r.chg>=0?'+':'−'}${fmt(Math.abs(r.chg))}%</span>`},
+  cols.push({k:'tr',l:'8 weeks',h:r=>spark(r.so)},{k:'rr',l:'Runrate',num:1,h:r=>`<b>${fmt(r.rr,1)}</b>`});
+  if(g!=='series')cols.push({k:'rrp',l:'RRP',num:1,h:r=>r.rrp==null?'<span class="muted" title="No official price found">–</span>':`${fmt(r.rrp)}${S.rrp.get(r.p.ean)?.src==='promotion plan'?'<sup class="muted" title="Standard RRP from the promotion plan"> p</sup>':''}`});
+  cols.push({k:'val',l:'Value / wk',num:1,h:r=>r.val==null?'<span class="muted">–</span>':fmtK(r.val)},{k:'chg',l:'vs prev 4w',num:1,h:r=>r.chg==null?'–':`<span class="${r.chg>=0?'up':'down'}">${r.chg>=0?'+':'−'}${fmt(Math.abs(r.chg))}%</span>`},
    {k:'stock',l:'Stock',num:1,h:r=>fmt(r.stock)},{k:'invD',l:'Distrib.',num:1,h:r=>fmt(r.invD)},{k:'invR',l:'Retail',num:1,h:r=>fmt(r.invR)},{k:'dos',l:'Days',num:1,h:r=>dosTag(r.dos)});
-  const tot={name:'<b>Total</b>',rr:`<b>${fmt(sum(rows.map(r=>r.rr)),1)}</b>`,stock:fmt(sum(rows.map(r=>r.stock))),invD:fmt(sum(rows.map(r=>r.invD))),invR:fmt(sum(rows.map(r=>r.invR)))};W.slice(4).forEach((w,i)=>tot['w'+i]=fmt(sum(rows.map(r=>r.so[4+i]))));
+  const tot={name:'<b>Total</b>',rr:`<b>${fmt(sum(rows.map(r=>r.rr)),1)}</b>`,val:fmtK(sum(rows.map(r=>r.val||0))),stock:fmt(sum(rows.map(r=>r.stock))),invD:fmt(sum(rows.map(r=>r.invD))),invR:fmt(sum(rows.map(r=>r.invR)))};W.slice(4).forEach((w,i)=>tot['w'+i]=fmt(sum(rows.map(r=>r.so[4+i]))));
   table('rrTable',cols,rows,{key:'rr-'+g,sort:'rr',onRow:r=>g==='series'?(S.f.series=r.series,S.rr.g='model',render()):openDrawer(r.p.ean),foot:tot});
 }
 function renderPartners(){
@@ -620,6 +665,7 @@ function renderPromo(){
 
 /* ================= data & uploads ================= */
 function renderData(){
+  renderPrices();
   const keyReq=!!S.meta?.uploadKeyRequired;$('#uKeyL').hidden=!keyReq;
   if(!$('#uName').value)$('#uName').value=load('name','');if(keyReq&&!$('#uKey').value)$('#uKey').value=load('ukey','');
   $('#uplSub').textContent=S.storeError?S.storeError:!S.base?'Nothing is published yet. Start with the Runrates workbook (it brings the history and the product mapping) plus this week\'s reports.':'Your name goes into the update history. Files with a week that is already published replace that week.';
@@ -629,12 +675,12 @@ function renderData(){
   for(const r of S.files){const res=r.res||{};const k=r.det?.kind||'unknown';const err=r.error||res.error;
     html+=`<div class="fcard${err||k==='unknown'?' err':''}"><div><div class="nm">${esc(r.name)}</div><div class="meta">`+
      (err?`<span class="tag t-crit">Error</span><span>${esc(err)}</span>`:k==='unknown'?`<span class="tag t-crit">Not recognised</span><span>Map its columns once and the file is recognised from then on.</span>`:
-     `<span class="tag t-good">${esc(r.det.label)}</span>`+(k==='eshop'?`<span>weeks ${esc((res.weeks||[]).map(wkL).join(', ')||'–')}</span><span>${fmt(S.orders.filter(o=>o.valid&&(res.weeks||[]).includes(o.w)).length)} valid orders</span>`:k==='promo'?`<span>${fmt(S.promos.length)} promo lines</span>`:`<span>${fmt(res.rows)} rows</span>`)+(res.scope?`<span>${esc(res.scope==='Inventory'?'stock file':'sell-out file')}</span>`:'')+(res.unm?`<span class="tag t-ser">${res.unm} to pair</span>`:'')+(res.excl?`<span>${res.excl} left out</span>`:'')+(r.assumed?'<span class="tag t-ser">week assumed, check it</span>':''))+
+     `<span class="tag t-good">${esc(r.det.label)}</span>`+(k==='eshop'?`<span>weeks ${esc((res.weeks||[]).map(wkL).join(', ')||'–')}</span><span>${fmt(S.orders.filter(o=>o.valid&&(res.weeks||[]).includes(o.w)).length)} valid orders</span>`:k==='promo'?`<span>${fmt(S.promos.length)} promo lines</span>`:`<span>${fmt(res.rows)} rows</span>`)+(res.scope?`<span>${esc(res.scope==='Inventory'?'stock file':'sell-out file')}</span>`:'')+(res.unm?`<span class="tag t-ser">${res.unm} to pair</span>`:'')+(res.excl?`<span>${res.excl} left out</span>`:'')+(r.assumed?(S.batchFrom==='files'?'<span class="tag t-n">week taken from the other files</span>':'<span class="tag t-ser">no date in the file: set to last week</span>'):''))+
      `</div></div><div class="ctl">`+(k==='mp'?`<select class="sel" data-mt="${r.id}" aria-label="File type"><option${KINDS.mp.type(r)==='Inventory'?' selected':''}>Inventory</option><option${KINDS.mp.type(r)==='Sell-Out'?' selected':''}>Sell-Out</option></select>`:'')+(['eshop','promo','unknown'].includes(k)||err?'':wsel(r))+(k==='unknown'||k==='generic'?`<button class="btn sm" data-map="${r.id}">Map columns</button>`:'')+`<button class="btn sm" data-rm="${r.id}">Remove</button></div></div>`}
   for(const m of D?.manual||[])html+=`<div class="fcard"><div><div class="nm">Typed in: ${esc(m.p)} · ${esc(wkL(m.w))}</div><div class="meta"><span>${esc(m.name)}</span><span>sell-out ${fmt(m.so)}</span><span>stock ${fmt(m.inv)}</span></div></div><div class="ctl"><button class="btn sm" data-rmm="${m.id}">Remove</button></div></div>`;
   $('#fileList').innerHTML=html;
   const ch=hasDraft()?S.changes:[];
-  $('#changes').innerHTML=ch.length?`<div class="changes"><b>What this update changes</b><ul>${ch.map(c=>`<li><span class="sw2" style="background:${pColor(c.p)}"></span>${esc(c.p)} ${esc(wkL(c.w))}: ${c.before.n?`${fmt(c.before.u)} → <b>${fmt(c.after.u)}</b> units`:`new week, <b>${fmt(c.after.u)}</b> units`}${PBY[c.p].kind==='dist'?' sell-through':''} · ${fmt(c.after.n)} products</li>`).join('')}</ul></div>`:(hasDraft()&&(Object.keys(S.draft.aliases).length||S.draft.settings)?'<p class="note">Pairings or rule changes are ready to publish.</p>':'');
+  $('#changes').innerHTML=ch.length?`<div class="changes"><b>What this update changes</b><ul>${ch.map(c=>`<li><span class="sw2" style="background:${pColor(c.p)}"></span>${esc(c.p)} ${esc(wkL(c.w))}: ${c.before.n?`${fmt(c.before.u)} → <b>${fmt(c.after.u)}</b> units`:`new week, <b>${fmt(c.after.u)}</b> units`}${PBY[c.p].kind==='dist'?' sell-through':''}${c.before.i!==c.after.i?` · stock ${c.before.n?fmt(c.before.i)+' → ':''}<b>${fmt(c.after.i)}</b>`:''} · ${fmt(c.after.n)} products</li>`).join('')}</ul></div>`:(hasDraft()&&(Object.keys(S.draft.aliases).length||S.draft.settings)?'<p class="note">Pairings or rule changes are ready to publish.</p>':'');
   $('#uplActions').hidden=!hasDraft();
   // coverage
   const last=S.weeks[S.weeks.length-1];if(last){const W=[];let k=last;for(let i=0;i<10;i++){W.unshift(k);k=prevW(k)}
@@ -650,10 +696,42 @@ function renderData(){
   $('#exSum').textContent=`Rows left out during cleaning (${S.excl.length})`;
   $('#exTable').innerHTML=S.excl.length?`<table class="tbl"><thead><tr><th>Partner</th><th>Item</th><th class="r">Qty</th><th>Why</th></tr></thead><tbody>${S.excl.map(x=>`<tr><td>${esc(x.partner)}</td><td>${esc(x.name)}</td><td class="r">${fmt(x.qty)}</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing was left out.</div>';
   $('#prodList').innerHTML=opts.map(p=>`<option value="${esc(p.display)} · ${esc(p.ean)}">`).join('');
-  $('#mPartner').innerHTML=PIDS.map(p=>`<option>${esc(p)}</option>`).join('');const mw=[...new Set([...S.weeks,S.batchWeek,lastDoneWeek()].filter(Boolean))].sort((a,b)=>a-b);$('#mWeek').innerHTML=mw.map(w=>`<option value="${w}"${w===(S.weeks[S.weeks.length-1]||S.batchWeek)?' selected':''}>${wkL(w)}</option>`).join('');
+  renderManual();
   for(const [id,k] of [['sIsp','isp'],['sMp','mp'],['sHura','hura'],['sDom','dom'],['sLow','low'],['sHigh','high']])$('#'+id).value=S.set[k];
   $('#footL').textContent=S.base?.savedAt?`Dataset saved ${new Date(S.base.savedAt).toLocaleString('en-GB')} · ${fmt(S.facts.size)} records · ${fmt(S.products.size)} products`:'';
 }
+
+function renderPrices(){
+  const P0=S.prices||{};const at=P0.fetchedAt?new Date(P0.fetchedAt):null;const W8=S.f.to!=null?new Set([0,1,2,3,4,5,6,7].map(i=>backW(S.f.to,i))):new Set();
+  const selling=new Set();for(const f of S.facts.values())if(W8.has(f.w)&&(f.so||f.st)&&!f.ean.startsWith('x:'))selling.add(f.ean);
+  const miss=[...selling].filter(e=>!S.rrp.has(e)).map(e=>S.products.get(e)?.display||e);
+  $('#rrpSub').innerHTML=(at?`Read from <a href="${esc(P0.source)}" target="_blank" rel="noopener">oppo.com/cz/store</a> on ${esc(at.toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))}${P0.by?' ('+esc(P0.by)+')':''}. It refreshes by itself every Monday morning.`:'Not read yet. Press Refresh now; after that it refreshes by itself every Monday morning.')+
+    ` RRP is the crossed-out price, or the shown price when there's no discount. The store shows one price per model (the base version); bigger storage versions take the Standard RRP from the promotion plan.`+
+    (selling.size?` <b>${fmt(selling.size-miss.length)} of ${fmt(selling.size)}</b> products sold in the last 8 weeks have an RRP${miss.length?`; missing: ${esc(miss.slice(0,8).join(', '))}${miss.length>8?' and '+(miss.length-8)+' more':''}`:''}.`:'');
+  const rows=S.priceRows||[];
+  if(!rows.length){$('#rrpTable').innerHTML='';$('#rrpChanges').innerHTML='';return}
+  table('rrpTable',[{k:'name',l:'On oppo.com',cls:'nm',h:r=>`<b><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name.replace(/^OPPO\s+/,''))}</a></b><small>${esc(r.kind)} · ${esc(r.code)}</small>`},
+    {k:'price',l:'Price now',num:1,h:r=>fmt(r.price)},{k:'rrp',l:'RRP',num:1,h:r=>`<b>${fmt(r.rrp)}</b>`},{k:'off',l:'Off',num:1,v:r=>r.rrp?(r.rrp-r.price)/r.rrp:0,h:r=>r.price<r.rrp?`−${fmt((r.rrp-r.price)/r.rrp*100)}%`:'<span class="muted">–</span>'},
+    {k:'note',l:'Note',v:r=>(r.promoCode||'')+(r.soldOut?'z':''),h:r=>[r.promoCode?`code ${esc(r.promoCode)}`:'',r.soldOut?'<span class="tag t-ser">sold out</span>':''].filter(Boolean).join(' ')||'<span class="muted">–</span>'},
+    {k:'n',l:'Our products',v:r=>r.eans.length,h:r=>{if(!r.eans.length)return '<span class="muted">not in our data</span>';const pr=r.eans.filter(e=>!r.baseOnly.includes(e));const nm=e=>esc(S.products.get(e)?.display||e);const plan=r.baseOnly.filter(e=>S.rrp.has(e)).length;
+      return `${pr.map(nm).join('<br>')}${r.close?'<br><span class="muted">(closest name, check it)</span>':''}${r.baseOnly.length?`<br><span class="muted">${r.baseOnly.length} bigger-storage version${r.baseOnly.length>1?'s':''}: ${plan===r.baseOnly.length?'RRP from the promotion plan':plan?plan+' priced from the promotion plan':'no RRP until the promotion plan is uploaded'}</span>`:''}`}}],rows,{key:'rrp',sort:'rrp'});
+  const lab={rrp:'RRP',price:'price',new:'new on the store',gone:'gone from the store'};const ch=(P0.changes||[]).slice(0,12);
+  $('#rrpChanges').innerHTML=ch.length?`<h4 style="margin:16px 0 6px;font-size:13px">Recent changes</h4><ul class="clist">${ch.map(c=>`<li><span class="muted">${esc(new Date(c.at).toLocaleDateString('en-GB',{day:'numeric',month:'short'}))}</span> ${esc(c.name.replace(/^OPPO\s+/,''))}: ${c.field==='new'||c.field==='gone'?esc(lab[c.field])+(c.from??c.to?` (${fmt(c.from??c.to)} Kč)`:''):`${lab[c.field]} ${fmt(c.from)} → <b>${fmt(c.to)}</b> Kč`}</li>`).join('')}</ul>`:'';
+}
+function renderManual(){
+  const M=S.man;const lastW=S.weeks[S.weeks.length-1];if(!M.w)M.w=hasDraft()?S.batchWeek:(lastW&&lastW>=lastDoneWeek()?lastW:lastDoneWeek());
+  $('#mPartner').innerHTML=PIDS.map(p=>`<option${p===M.p?' selected':''}>${esc(p)}</option>`).join('');
+  const ws=[...new Set([...S.weeks.slice(-10),M.w,S.batchWeek,lastDoneWeek(),nextW(lastDoneWeek())].filter(Boolean))].sort((a,b)=>a-b);
+  $('#mWeek').innerHTML=ws.map(w=>`<option value="${w}"${w===M.w?' selected':''}>${wkL(w)} · ${wkRange(w)}</option>`).join('');
+  const dist=PBY[M.p].kind==='dist';const from=backW(M.w,8);const seen=new Map();
+  for(const f of S.facts.values()){if(f.p!==M.p||f.w>M.w||f.w<from)continue;const o=seen.get(f.ean)||{u:0,last:null};o.u+=(dist?f.st:f.so)||0;if(f.w<M.w&&(!o.last||f.w>o.last.w))o.last=f;seen.set(f.ean,o)}
+  for(const e of M.extra[M.p]||[])if(!seen.has(e))seen.set(e,{u:-1,last:null});
+  const rows=[...seen].filter(([e])=>S.products.has(e)).sort((a,b)=>b[1].u-a[1].u);
+  const cur=(e,k)=>{const m=(S.draft?.manual||[]).find(x=>x.p===M.p&&x.w===M.w&&x.ean===e);if(m)return m[k];const f=S.facts.get(M.p+'|'+M.w+'|'+e);if(!f)return null;return k==='so'?(dist?f.st:f.so):f.inv};
+  $('#manGrid').innerHTML=rows.length?`<table class="tbl"><thead><tr><th>Product</th><th>Last report</th><th class="r">Sell-out</th><th class="r">Stock</th></tr></thead><tbody>${rows.map(([e,o])=>{const p=S.products.get(e);const l=o.last;const so=cur(e,'so'),inv=cur(e,'inv');
+    return `<tr data-e="${esc(e)}"><td class="nm"><b>${esc(p.display)}</b><small>${esc(e)}</small></td><td class="muted" style="white-space:nowrap">${l?`${esc(wkL(l.w))}: ${fmt((dist?l.st:l.so)||0)} sold · ${fmt(l.inv||0)} stock`:'–'}</td><td class="r"><input class="gin" data-k="so" type="number" inputmode="numeric" value="${so??''}" aria-label="Sell-out"></td><td class="r"><input class="gin" data-k="inv" type="number" inputmode="numeric" value="${inv??''}" aria-label="Stock"></td></tr>`}).join('')}</tbody></table>`:'<div class="empty" style="min-height:60px">No products reported by this partner in the last weeks. Add them below.</div>';
+}
+function showShot(file){const box=$('#shot');const u=URL.createObjectURL(file);box.innerHTML=`<img src="${u}" alt="Partner screenshot">`;$('#manBox').open=true}
 
 /* ================= drawer ================= */
 function openDrawer(ean){
@@ -664,6 +742,7 @@ function openDrawer(ean){
   const rr=sum([0,1,2,3].map(i=>so(backW(w0,i))))/4;const stock=sum(f.filter(x=>x.w===w0).map(x=>x.inv));
   const promos=S.promos.filter(pr=>pr.eans.includes(ean));const parts=PIDS.filter(id=>f.some(x=>x.p===id));const d=dos(stock,rr);
   $('#dwBody').innerHTML=`<div class="facts"><div><b>${fmt(so(w0))}</b><span>sell-out ${esc(wkL(w0))}</span></div><div><b>${fmt(rr,1)}</b><span>4-week runrate</span></div><div><b>${fmt(stock)}</b><span>channel stock</span></div><div><b>${d==null?'–':d===Infinity?'no sales':fmt(d)}</b><span>days of stock</span></div></div>
+   ${(()=>{const o=S.rrp.get(ean);if(!o)return '<p class="note" style="margin:-4px 0 14px">No official price found for this product.</p>';return `<p class="note" style="margin:-4px 0 14px">RRP <b>${fmt(o.rrp)} Kč</b>${o.src==='oppo.com'?` on <a href="${esc(o.url)}" target="_blank" rel="noopener">oppo.com</a>${o.price!=null&&o.price<o.rrp?`, selling there for ${fmt(o.price)} Kč${o.promoCode?' with code '+esc(o.promoCode):''}`:''}${o.soldOut?' (sold out there)':''}${o.plan?` · promotion plan says ${fmt(o.plan)} Kč`:''}`:' from the promotion plan (Standard RRP)'}${rr?` · a week at this pace is worth <b>${fmtK(rr*o.rrp)} Kč</b>`:''}</p>`})()}
    <h3>Weekly sell-out by partner</h3><div class="chart" style="height:250px"><div class="ch" id="chDw"></div></div>
    <h3>Channel stock</h3><div class="chart" style="height:170px"><div class="ch" id="chDw2"></div></div>
    <h3>By partner, last 6 weeks</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Partner</th>${W.slice(-6).map(w=>`<th class="r">${esc(wkL(w))}</th>`).join('')}<th class="r">Stock</th></tr></thead><tbody>${parts.map(id=>`<tr><td><span class="sw2" style="background:${pColor(id)}"></span>${esc(id)}${PBY[id].kind==='dist'?' <span class="muted">(sell-through)</span>':''}</td>${W.slice(-6).map(w=>{const x=f.find(y=>y.p===id&&y.w===w);const v=x?(PBY[id].kind==='dist'?x.st:x.so):null;return `<td class="r">${v==null?'<span class="muted">–</span>':fmt(v)}</td>`}).join('')}<td class="r">${fmt(sum(f.filter(x=>x.p===id&&x.w===w0).map(x=>x.inv)))}</td></tr>`).join('')}</tbody></table></div>
@@ -756,13 +835,13 @@ async function buildExcel(){
   const T=W.filter(w=>w<=w0).map(w=>{const t=totals(w);const by={};each(f=>{if(f.w===w)by[f.p]=(by[f.p]||0)+(PBY[f.p].kind==='dist'?f.st||0:f.so||0)});return {w,t,by}});T.forEach((x,i)=>{x.rr=sum(T.slice(Math.max(0,i-3),i+1).map(y=>y.t.so))/4});
   sheet('Weekly totals','Weekly totals, all partners','Sell-out = retail, operators and e-shop. Sell-through = IRD + Setos to resellers.',[{l:'Week',v:x=>wkCode(x.w),w:9},{l:'Dates',v:x=>wkRange(x.w),w:18},...SOP.map(p=>({l:p,num:1,v:x=>x.by[p]||0,w:11})),{l:'Total sell-out',num:1,v:x=>x.t.so,w:11},{l:'IRD sell-through',num:1,v:x=>x.by.IRD||0,w:11},{l:'Setos sell-through',num:1,v:x=>x.by.Setos||0,w:11},{l:'IRD sell-in',num:1,v:x=>x.t.si,w:10},{l:'Distributor stock',num:1,v:x=>x.t.invD,w:11},{l:'Retail stock',num:1,v:x=>x.t.invR,w:11},{l:'Days of stock',num:1,v:x=>x.rr?Math.round((x.t.invD+x.t.invR)/x.rr*7):null,w:10}],T.slice().reverse(),2);
   // source sheets in each partner's own column layout
-  const HDR={'IRD':['Model','PartNo2','Total sell-out','Stock','Delivery','Week'],'Setos':['Popis','EAN','Inventory','SO','Week'],'Alza':['Produktové číslo','EAN','Produkt - název','SO Total','Stock','SO CZ','SO SK','SO HU','Week'],'iSpace':['EAN','PopisZB','SO','Week'],'Mobil Pohotovost':['Model','INV','SO','Type','Week'],'Hurá Mobil':['Product','Description','EAN','Sellout','Onstock PHA','Week'],'Fast':['Krátky text zboží','SO','Inventory','EAN','Week'],'O2':['EAN','Model','INV','SO','Week'],'Orange':['EAN','Model','INV','SO','Week'],'OPPO E-shop':['EAN','Model','SO','Revenue CZK incl VAT','Orders','Week']};
-  const ROW={'IRD':(f,n,e)=>[[n,e,f.st??0,f.inv??0,f.si??0]],'Setos':(f,n,e)=>[[n,e,f.inv??0,f.st??0]],'Alza':(f,n,e)=>[[null,e,n,f.so??0,f.inv??0,null,null,null]],'iSpace':(f,n,e)=>[[e,n,f.so??0]],'Mobil Pohotovost':(f,n)=>[...(f.inv!=null?[[n,f.inv,null,'Inventory']]:[]),...(f.so!=null?[[n,null,f.so,'Sell-Out']]:[])],'Hurá Mobil':(f,n,e)=>[[null,n,e,f.so??0,f.inv??0]],'Fast':(f,n,e)=>[[n,f.so??0,f.inv??0,e]],'O2':(f,n,e)=>[[e,n,f.inv??0,f.so??0]],'Orange':(f,n,e)=>[[e,n,f.inv??0,f.so??0]],'OPPO E-shop':(f,n,e)=>[[e,n,f.so??0,f.rev??null,f.ord??null]]};
+  const HDR={'IRD':['Model','PartNo2','Total sell-out','Stock','Delivery','Week'],'Setos':['Popis','EAN','Inventory','SO','Week'],'Alza':['Produktové číslo','EAN','Produkt - název','SO Total','Stock','SO CZ','SO SK','SO HU','Week'],'iSpace':['EAN','PopisZB','SO','Week'],'Mobil Pohotovost':['Model','INV','SO','Type','Week'],'Hurá Mobil':['Product','Description','EAN','Sellout','Onstock PHA','Week'],'Fast':['Krátky text zboží','SO','Inventory','EAN','Week'],'O2':['EAN','Model','INV','SO','Week'],'Orange':['EAN','Model','INV','SO','Week'],'OPPO E-shop':['EAN','Model','SO','Revenue CZK incl VAT','Orders','Stock','Week']};
+  const ROW={'IRD':(f,n,e)=>[[n,e,f.st??0,f.inv??0,f.si??0]],'Setos':(f,n,e)=>[[n,e,f.inv??0,f.st??0]],'Alza':(f,n,e)=>[[null,e,n,f.so??0,f.inv??0,null,null,null]],'iSpace':(f,n,e)=>[[e,n,f.so??0]],'Mobil Pohotovost':(f,n)=>[...(f.inv!=null?[[n,f.inv,null,'Inventory']]:[]),...(f.so!=null?[[n,null,f.so,'Sell-Out']]:[])],'Hurá Mobil':(f,n,e)=>[[null,n,e,f.so??0,f.inv??0]],'Fast':(f,n,e)=>[[n,f.so??0,f.inv??0,e]],'O2':(f,n,e)=>[[e,n,f.inv??0,f.so??0]],'Orange':(f,n,e)=>[[e,n,f.inv??0,f.so??0]],'OPPO E-shop':(f,n,e)=>[[e,n,f.so??null,f.rev??null,f.ord??null,f.inv??null]]};
   for(const P2 of PARTNERS){const fs=[...S.facts.values()].filter(f=>f.p===P2.id&&f.w>=2623).sort((a,b)=>a.w-b.w);if(!fs.length)continue;const ws=wb.addWorksheet(P2.sheet.slice(0,31));ws.addRow(HDR[P2.id]);ws.getRow(1).eachCell(c=>{c.fill=HEAD;c.font=WHITE});
     for(const f of fs){const p=S.products.get(f.ean)||{};const e=f.ean.startsWith('x:')?null:f.ean;for(const row of ROW[P2.id](f,p.name||p.display||f.ean,e))ws.addRow([...row,wkCode(f.w)])}ws.columns.forEach((c,i)=>c.width=i===0||i===1||i===2?28:11);ws.views=[{state:'frozen',ySplit:1}]}
   // mapping + e-shop orders
-  const mp=wb.addWorksheet('Mapping');mp.addRow(['Partner','Product type','Model','EAN','Name']);mp.getRow(1).eachCell(c=>{c.fill=HEAD;c.font=WHITE});const seen=new Set();
-  for(const f of S.facts.values()){const k=f.p+'|'+f.ean;if(seen.has(k))continue;seen.add(k);const p=S.products.get(f.ean)||{};mp.addRow([f.p,p.type,p.model||'',f.ean.startsWith('x:')?'':f.ean,p.name||''])}mp.columns.forEach((c,i)=>c.width=[16,10,30,15,50][i]);
+  const mp=wb.addWorksheet('Mapping');mp.addRow(['Partner','Product type','Model','EAN','Name','RRP (CZK)','RRP source']);mp.getRow(1).eachCell(c=>{c.fill=HEAD;c.font=WHITE});const seen=new Set();
+  for(const f of S.facts.values()){const k=f.p+'|'+f.ean;if(seen.has(k))continue;seen.add(k);const p=S.products.get(f.ean)||{};const o=S.rrp.get(f.ean);mp.addRow([f.p,p.type,p.model||'',f.ean.startsWith('x:')?'':f.ean,p.name||'',o?.rrp??null,o?o.src:''])}mp.columns.forEach((c,i)=>c.width=[16,10,30,15,50,11,16][i]);mp.getColumn(6).numFmt='#,##0';
   if(S.orders.length)sheet('E-shop orders','E-shop orders','No customer names, e-mails, phones or addresses. Orders marked "no" are not counted in sell-out.',[{l:'Date',v:o=>o.date,w:11},{l:'Week',v:o=>o.w?wkCode(o.w):'',w:8},{l:'Order',v:o=>o.no,w:24},{l:'Status',v:o=>o.status,w:11},{l:'Counted',v:o=>o.valid?'yes':'no: '+o.why,w:20},{l:'Items',v:o=>o.items.map(i=>`${i.qty}x ${i.name}`).join('; '),w:60},{l:'Paid CZK',num:1,v:o=>o.paid,w:11},{l:'Discount CZK',num:1,v:o=>o.disc,w:11},{l:'Payment',v:o=>o.pay,w:18},{l:'Province',v:o=>o.prov,w:18}],[...S.orders].sort((a,b)=>b.date.localeCompare(a.date)));
   const buf=await wb.xlsx.writeBuffer();return new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   }finally{S.f=keep;eligible()}
@@ -836,7 +915,7 @@ function openMapper(rec){
 
 /* ================= events ================= */
 function setTab(t){S.tab=t;render();try{history.replaceState(null,'','#'+t)}catch(e){}window.scrollTo({top:0})}
-async function handleFiles(fl){const arr=[...fl];if(!arr.length)return;setTab('data');
+async function handleFiles(fl){let arr=[...fl];const img=arr.find(f=>/^image\//.test(f.type));if(img){setTab('data');showShot(img)}arr=arr.filter(f=>!/^image\//.test(f.type));if(!arr.length)return;setTab('data');
   for(const f of arr){$('#pubMsg').textContent=`Reading ${f.name}…`;$('#uplActions').hidden=false;await tick();try{const r=await ingest(f);if(r)draft().files.push(r)}catch(e){console.error(e);draft().files.push({id:uid(),name:f.name,error:String(e.message||e),sheets:{}})}}
   $('#pubMsg').textContent='';process();render();
   const un=S.files.filter(f=>f.det?.kind==='unknown').length;if(un||S.unm.length)toast(`${un?un+' file(s) not recognised. ':''}${S.unm.length?S.unm.length+' name(s) to pair. ':''}See below.`,5000);else toast('Files cleaned. Check the preview, then publish.')}
@@ -860,17 +939,23 @@ $('#fileList').onchange=e=>{const t=e.target;const r=S.files.find(f=>f.id===(t.d
 $('#fileList').onclick=e=>{const b=e.target.closest('button');if(!b)return;const D=draft();if(b.dataset.rm){if(b.dataset.rm==='master')D.master=null;else D.files=D.files.filter(f=>f.id!==b.dataset.rm);process();render()}if(b.dataset.rmm){D.manual=D.manual.filter(m=>m.id!==b.dataset.rmm);process();render()}if(b.dataset.map){const r=S.files.find(f=>f.id===b.dataset.map);if(r)openMapper(r)}};
 $('#unmTable').onchange=e=>{const t=e.target;if(!t.dataset.u||!t.value)return;const u=S.unm[+t.dataset.u];draft().aliases[norm(u.name)]=t.value;process();render();toast('Paired. Publish to save it for everyone.')};
 $('#histTable').onclick=e=>{const b=e.target.closest('[data-restore]');if(b)restore(b.dataset.restore)};
-$('#mAdd').onclick=()=>{const v=$('#mProd').value;const ean=(/(\d{8,14})\s*$/.exec(v)||[])[1];const p=ean&&S.products.get(ean);if(!p){$('#mMsg').textContent='Pick a product from the list';return}
-  const so=num($('#mSo').value),inv=num($('#mInv').value);if(so==null&&inv==null){$('#mMsg').textContent='Enter sell-out, stock or both';return}
-  draft().manual.push({id:uid(),p:$('#mPartner').value,w:+$('#mWeek').value,ean,name:p.name,so,inv});$('#mMsg').textContent=`Added ${p.display}. Publish to save it.`;$('#mProd').value='';$('#mSo').value='';$('#mInv').value='';process();render()};
+$('#mPartner').onchange=e=>{S.man.p=e.target.value;renderManual()};$('#mWeek').onchange=e=>{S.man.w=+e.target.value;renderManual()};
+$('#mAddProd').onclick=()=>{const v=$('#mProd').value;const ean=(/(\d{8,14})\s*$/.exec(v)||[])[1];if(!ean||!S.products.has(ean)){$('#mMsg').textContent='Pick a product from the list';return}(S.man.extra[S.man.p]=S.man.extra[S.man.p]||[]).push(ean);$('#mProd').value='';$('#mMsg').textContent='';renderManual()};
+$('#mAdd').onclick=()=>{const M=S.man;const D=draft();let n=0;
+  for(const tr of document.querySelectorAll('#manGrid tr[data-e]')){const e=tr.dataset.e;const so=num(tr.querySelector('[data-k=so]').value),inv=num(tr.querySelector('[data-k=inv]').value);
+    const i=D.manual.findIndex(x=>x.p===M.p&&x.w===M.w&&x.ean===e);if(so==null&&inv==null){if(i>=0)D.manual.splice(i,1);continue}
+    const f=S.facts.get(M.p+'|'+M.w+'|'+e);const dist=PBY[M.p].kind==='dist';const was=f?[(dist?f.st:f.so)??null,f.inv??null]:[null,null];if(i<0&&was[0]===so&&was[1]===inv)continue;
+    const row={id:i>=0?D.manual[i].id:uid(),p:M.p,w:M.w,ean:e,name:S.products.get(e).name,so,inv};if(i>=0)D.manual[i]=row;else D.manual.push(row);n++}
+  $('#mMsg').textContent=n?`${n} row${n>1?'s':''} added to the update. Publish to save.`:'Nothing changed.';process();render()};
+document.addEventListener('paste',e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));if(!it)return;if(!/input|textarea/i.test(document.activeElement.tagName)||document.activeElement.id==='shot'){e.preventDefault();setTab('data');showShot(it.getAsFile())}});
 $('#sSave').onclick=()=>{draft().settings={isp:$('#sIsp').value,mp:$('#sMp').value,hura:$('#sHura').value,dom:$('#sDom').value,low:+$('#sLow').value||14,high:+$('#sHigh').value||60};process();render();toast('Rules applied to the preview. Publish to save them.')};
 const discard=()=>{if(!confirm('Discard the files and changes that are not published yet?'))return;S.draft=null;process();render()};
-$('#pubBtn').onclick=publish;$('#bnPublish').onclick=publish;$('#discBtn').onclick=discard;$('#bnDiscard').onclick=discard;$('#bnReview').onclick=()=>setTab('data');
+$('#rrpBtn').onclick=refreshPrices;$('#pubBtn').onclick=publish;$('#bnPublish').onclick=publish;$('#discBtn').onclick=discard;$('#bnDiscard').onclick=discard;$('#bnReview').onclick=()=>setTab('data');
 window.addEventListener('beforeunload',e=>{if(hasDraft()){e.preventDefault();e.returnValue=''}});
 window.addEventListener('resize',layoutSticky);
 window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(['overview','runrates','partners','eshop','promo','data'].includes(t)&&t!==S.tab)setTab(t)});
 {const t=location.hash.slice(1);if(['overview','runrates','partners','eshop','promo','data'].includes(t))S.tab=t}
 window.__rrApi={process,render,buildExcel,rrRows,eligible,matchName,totals,snapshot};
-(async()=>{try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}process();render()})();
+(async()=>{const pp=loadPrices();try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}await pp;process();render()})();
 
 }

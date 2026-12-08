@@ -10,7 +10,7 @@ const pub = path.join(root, 'public');
 const mw = (await import(path.join(root, 'middleware.js'))).default;
 const { config } = await import(path.join(root, 'middleware.js'));
 const matcher = new RegExp('^' + config.matcher[0].replace(/\\\\/g, '\\') + '$');
-const api = { '/api/login': await import(path.join(root, 'api/login.js')), '/api/logout': await import(path.join(root, 'api/logout.js')), '/api/runrates': await import(path.join(root, 'api/runrates.js')) };
+const api = { '/api/login': await import(path.join(root, 'api/login.js')), '/api/logout': await import(path.join(root, 'api/logout.js')), '/api/runrates': await import(path.join(root, 'api/runrates.js')), '/api/prices': await import(path.join(root, 'api/prices.js')) };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const port = Number(process.env.PORT || 3000);
 

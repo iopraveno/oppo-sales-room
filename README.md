@@ -27,29 +27,34 @@ Changing `DASHBOARD_PASSWORD` (plus a redeploy) logs everyone out.
 
 1. **Blob store**: in the Vercel project open Storage, create a **Blob** store with **private** access and connect it to this project (all environments). Vercel adds the credentials to the project's environment variables.
 2. **Upload password** (optional but recommended): add `UPLOAD_PASSWORD` in Settings → Environment Variables. Everyone with the dashboard password can view; only people who also know the upload password can publish. Without it, anyone signed in can publish.
-3. Redeploy once.
-4. Open `/runrates`, go to *Data & uploads*, enter your name and the upload password, drop the latest `Runrates_OPPO.xlsx` (it brings the history and the product mapping) together with the week's reports, check the preview and press **Publish update**.
+3. **Price refresh**: add `CRON_SECRET` (any long random string) in Settings → Environment Variables. Vercel sends it with the weekly cron in `vercel.json`, which reads the official prices from oppo.com/cz/store every Monday at 05:17 Prague time (04:17 UTC). Without it the cron is refused, and prices only refresh with the button.
+4. Redeploy once.
+5. Open `/runrates`, go to *Data & uploads*, enter your name and the upload password, drop the latest `Runrates_OPPO.xlsx` (it brings the history and the product mapping), check the preview and press **Publish update**. If the workbook already contains the latest week, that is all; the partner files start with the next week.
+6. In *Official prices from oppo.com* press **Refresh now** once.
 
 ### Every week
 
-Open *Data & uploads* and drop the new files. Nothing else is needed: the Runrates workbook only has to be uploaded once.
+Every report covers Monday to Sunday (ISO weeks). On Monday, open *Data & uploads* and drop last week's files. Nothing else is needed: the Runrates workbook only has to be uploaded once.
 
 | Partner | File | How it is read |
 |---|---|---|
 | IRD | `OPPO_report.xlsx` (STOCK + SELL-OUT) | STOCK = sell-through, stock, delivery (sell-in); SELL-OUT = invoices by customer |
-| Setos + iSpace | `Denni_report_OPPO_obrat_a_sklad.xls` | Sklad = Setos stock and "Výdej posledních 7 dní"; Obrat = iSpace sell-out for the report week, B2B customers left out |
+| Setos + iSpace | `Denni_report_OPPO_obrat_a_sklad.xls` | Sklad = Setos stock and "Výdej posledních 7 dní"; Obrat = iSpace sell-out for the report week, with FAST, NetComp, Alza and Jswin left out (they report on their own or are us) |
 | Mobil Pohotovost | `Produkt_Detail_crosstab…xlsx`, `Table_1.xlsx` | "Price" file = stock, "Price with VAT" file = sell-out; PROMO and used items left out; matched by name |
 | Hurá Mobil | `huramobil-report.xlsx` | sell-out summed per EAN, stock taken once; BAZ/ROZ items left out |
 | Fast | `FAST_OPPO_yyyyww.CSV` | week from the date range in the header |
 | O2 | `OPPO_Wxx.xlsx` | pivot by model and colour; colours matched to EANs |
-| Orange | `supplier_report_orange.xlsx` | latest "Sum of ww_yy" column + inventory; or type the rows in by hand |
-| Alza | weekly export | columns EAN / SO Total / Stock; any other layout can be mapped once in the page |
-| E-shop | Mars "Export Order Detail" | paid, not cancelled orders; test, internal and refunded orders left out; names, e-mails, phones and addresses are dropped in the browser and never stored |
+| Orange | screenshot, different every time | *Type in a partner's week by hand*: pick Orange and the week, paste the screenshot next to the grid (Ctrl+V / ⌘V, it stays in the browser) and type sell-out and stock per product. `supplier_report_orange.xlsx` is still read if it ever comes as a file |
+| Alza | raw export `…prijmy_vydeje_skladem.csv` or the Source layout | Množství výdej = sell-out, Množství skladem konec = stock, week from the Začátek date; any other layout can be mapped once in the page |
+| E-shop orders | Mars "Export Order Detail" | paid, not cancelled orders, each in the week of its order date; test, internal and refunded orders left out; names, e-mails, phones and addresses are dropped in the browser and never stored |
+| E-shop stock | Depoto product export (sheet Produkty) | Skladem (ks) per EAN, virtual products left out; the file has no date, so it takes the week of the other files |
 | Promotions | `OPPO_…_Promotion.xlsx` | sheet Calc: channel, product, promo RRP, SOA, period |
 
-Files without a date (Mobil Pohotovost, Hurá Mobil, Alza) get the week of the other files, or last week; the page marks them "week assumed" so the week can be changed before publishing. A file for a week that is already published replaces that partner's week (for Mobil Pohotovost the stock and sell-out files separately).
+Files without a date (Mobil Pohotovost, Hurá Mobil, e-shop stock) get the week of the other files, or last week; the page marks them "week assumed" so the week can be changed before publishing. A file for a week that is already published replaces that partner's week (for Mobil Pohotovost the stock and sell-out files separately).
 
 Every publish is stored as a version; *Update history* can restore any of the last 30. Product pairings and cleaning rules made in the page are part of the dataset, so they apply for the whole team.
+
+**Official prices** come from oppo.com/cz/store (`lib/oppo-prices.js`, `api/prices.js`). RRP is the crossed-out price, or the shown price when there is no discount. The store shows one price per model, which is its base version; bigger storage versions take the Standard RRP from the promotion plan. The prices give the RRP column and *Value / wk* in the runrates table, *Sell-out value* on the overview, the RRP line in each product's detail and the RRP column in the Excel mapping sheet. Each refresh keeps a log of price changes. If OPPO redesigns the store page and no prices are found, nothing is overwritten and the page says so.
 
 **Download Excel** builds the runrates workbook in the classic layout in the browser: DOS sheets per category (OPPO Total plus a block per model: Sell In, Stock, Sell-Out, Dos, Sell Through), PSI Data, the runrate table, weekly totals and the Source sheets in each partner's format. It works across years, unlike the old workbook whose formulas look for "26" + week.
 
@@ -83,5 +88,5 @@ DASHBOARD_PASSWORD=test node tools/dev-server.mjs
 ## Notes
 
 - Keep the repository private: `public/data/sales.json` is committed to it.
-- Everything except `/login`, `/api/login`, `/api/logout`, `/fonts/*` and `/favicon.svg` requires the session cookie, including `sales.json`.
+- Everything except `/login`, `/api/login`, `/api/logout`, `/fonts/*` and `/favicon.svg` requires the session cookie, including `sales.json`. The one exception is the weekly price cron, which may call `/api/prices` with `Authorization: Bearer <CRON_SECRET>`.
 - Vercel's Hobby plan is for non-commercial use. A team or company dashboard formally needs the Pro plan.
