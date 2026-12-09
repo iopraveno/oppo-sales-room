@@ -20,7 +20,11 @@
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 .btn.sm{min-height:32px;padding:0 10px;font-size:12.5px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.nav a{cursor:pointer}
+.nav a{cursor:pointer;padding:7px 10px}
+.card-head{flex-wrap:wrap;row-gap:10px}.card-head>div:first-child{flex:1 1 280px;min-width:0}
+@media (max-width:760px){.card-head .tools{flex-wrap:wrap}.card-head .seg{max-width:100%;overflow-x:auto}}
+.topbar-in{gap:14px}.topbar .chip{white-space:nowrap}
+@media (max-width:1180px){.topbar .chip{display:none}}
 .muted{color:var(--muted)}
 .r,.num{text-align:right;white-space:nowrap}
 
@@ -208,7 +212,6 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
       <a data-t="data">Data</a>
     </nav>
     <span class="chip"><span class="dot"></span><span id="freshness">Loading data</span></span>
-    <a class="xlink" href="/launch" title="Find X10 launch tracker">X10 launch</a>
     <a class="logout" href="/api/logout">Log out</a>
   </div>
 </header>
@@ -267,10 +270,11 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
       <div class="card"><div class="card-head"><div><h3>Sell-out by series</h3><p class="sub" id="subSeries"></p></div></div><div class="chart" style="height:360px"><div class="ch" id="chSeries"></div></div></div>
       <div class="card"><div class="card-head"><div><h3>Channel stock by partner</h3><p class="sub" id="subStock"></p></div></div><div class="chart" style="height:360px"><div class="ch" id="chStock"></div></div></div>
     </div>
-    <div class="grid g-2" style="margin-top:16px">
-      <div class="card"><div class="card-head"><div><h3>Days of stock by model</h3><p class="sub" id="subDos"></p></div></div><div class="chart" style="height:440px"><div class="ch" id="chDos"></div></div></div>
-      <div class="card"><div class="card-head"><div><h3>Sell-out heatmap</h3><p class="sub">Top models in the selected weeks. Click a cell for the model.</p></div></div><div class="chart" style="height:440px"><div class="ch" id="chHeat"></div></div></div>
-    </div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><div><h3>Days of stock by model</h3><p class="sub" id="subDos"></p></div>
+      <div class="tools" style="margin:0"><div class="seg sm" id="dosCat"><button data-c="all" class="on">All</button><button data-c="Phone">Phones</button><button data-c="Tablet">Tablets</button><button data-c="Watch">Watch</button><button data-c="Audio">Audio</button><button data-c="ACC">Accessories</button></div>
+      <div class="seg sm" id="dosSort" title="Order of the rows"><button data-s="name" class="on">By name</button><button data-s="days">By days</button></div></div></div>
+      <div class="chart" style="height:440px"><div class="ch" id="chDos"></div></div></div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><div><h3>Sell-out heatmap</h3><p class="sub">Top models in the selected weeks. Click a cell for the model.</p></div></div><div class="chart" style="height:440px"><div class="ch" id="chHeat"></div></div></div>
     <details class="box gloss"><summary>What the numbers mean</summary>
       <dl>
         <dt>Week</dt><dd>Monday to Sunday (ISO week). Pick it at the top left, step with ‹ › or the arrow keys, or type W45 or a date into the search.</dd>
@@ -370,7 +374,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
       <div class="tools" style="margin:10px 0">
         <h3 style="margin:0 6px 0 0">All products</h3>
         <div class="seg sm" id="pwCat"><button data-c="all" class="on">All</button><button data-c="Phone">Phones</button><button data-c="Tablet">Tablets</button><button data-c="Audio">Audio</button><button data-c="Watch">Watch</button><button data-c="ACC">Accessories</button></div>
-        <button class="fchip" id="pwOnly">Only with alerts</button>
+        <button class="fchip" id="pwOnly">Only with alerts</button><button class="fchip" id="pwEol" hidden title="Products marked as no longer sold">End of life</button>
         <input class="minput" id="pwQ" placeholder="Search a product or EAN" style="max-width:240px">
         <span class="muted" style="font-size:12.5px">Click a product to see its pages, add a missing link and the price history.</span>
       </div>
@@ -381,7 +385,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
 
   <!-- ============ DATA & UPLOADS ============ -->
   <section class="panel" id="p-data">
-    <div class="sec-head" style="margin-top:36px"><div><h2>Data &amp; uploads</h2><p>Drop the week's partner reports and the e-shop export here. They are cleaned in your browser, you check the preview, and one click publishes the update for everyone. Every update is kept, so any of them can be rolled back.</p></div></div>
+    <div class="sec-head" style="margin-top:36px"><a class="xlink" href="/launch" style="float:right;margin-top:6px" title="Find X10 launch tracker">X10 launch tracker</a><div><h2>Data &amp; uploads</h2><p>Drop the week's partner reports and the e-shop export here. They are cleaned in your browser, you check the preview, and one click publishes the update for everyone. Every update is kept, so any of them can be rolled back.</p></div></div>
     <div class="card upl">
       <div class="card-head"><div><h3>Update the data</h3><p class="sub" id="uplSub">Your name goes into the update history.</p></div></div>
       <div class="row2">

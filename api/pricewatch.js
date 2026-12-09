@@ -5,6 +5,7 @@
 //   POST /api/pricewatch {op:'link', shop, ean, url | none}  -> set, clear or mark "not sold" by hand
 //   POST /api/pricewatch {op:'links', items}    -> add links paired in the dashboard
 //   POST /api/pricewatch {op:'dismiss', shop, url}  -> forget a found page that isn't ours
+//   POST /api/pricewatch {op:'eol', key, on}    -> mark a model family ('family:reno15') or a product as end of life
 //   POST /api/pricewatch {op:'products', items, watch, hash}  -> the EANs we sell (pages are paired by EAN) and the ones to watch
 // Shops that can't be read directly (Alza) and products without a link get their offer from Zboží.cz.
 //   POST /api/pricewatch {op:'ingest', shop, items}  -> prices read on someone's computer (tools/shop-sync.mjs: Alza via
@@ -23,7 +24,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
 
-const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], productsHash: '', comp: {}, compx: {}, compAt: null, seen: {}, ignored: {}, rot: 0, running: null });
+const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], productsHash: '', comp: {}, compx: {}, compAt: null, eol: ['family:reno15'], seen: {}, ignored: {}, rot: 0, running: null });
 async function load() {
   const b = await readBytes(FILE);
   if (!b) return blank();
@@ -344,6 +345,13 @@ export async function POST(request) {
       s.shops[shop.id] = { ...(s.shops[shop.id] || {}), via: 'sync', syncAt: at, syncN: saved, syncAgent: String(body.agent || '').slice(0, 80) || undefined };
     });
     return json(publicState(st, { saved }));
+  }
+
+  if (op === 'eol') {
+    const key = String(body.key || '');
+    if (!/^(family|row):[\w|. -]{1,160}$/.test(key)) return json({ error: 'Bad request.' }, 400);
+    const st = await mutate((s) => { const set = new Set(s.eol || []); if (body.on) set.add(key); else set.delete(key); s.eol = [...set].slice(-300); });
+    return json(publicState(st));
   }
 
   if (op === 'dismiss') {
