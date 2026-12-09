@@ -79,7 +79,8 @@ function startMcp(cmd) {
   let buf = '';
   let id = 0;
   const wait = new Map();
-  p.stderr.on('data', (d) => { if (process.env.SYNC_DEBUG) process.stderr.write(d); });
+  let errTail = '';
+  p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-600); if (process.env.SYNC_DEBUG) process.stderr.write(d); });
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', (d) => {
     buf += d;
@@ -103,7 +104,7 @@ function startMcp(cmd) {
   });
   return {
     async start() {
-      await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error('alza-mcp-community did not start (is Node.js 20+ installed?)'); })]);
+      await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error(`did not start${errTail.trim() ? ': ' + errTail.trim().split('\n').slice(-2).join(' ') : ''}`); })]);
       send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     },
     async tool(name, args) {
