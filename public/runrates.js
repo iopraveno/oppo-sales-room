@@ -893,10 +893,11 @@ function pwRef(r){const st=S.pw.st||{};const fresh=t=>t&&Date.now()-Date.parse(t
   for(const e of r.eans){const o=S.rrp.get(e);if(o?.rrp!=null)return {price:o.rrp,kind:'rrp'}}
   for(const pr of S.promos||[])if(pr.std!=null&&pwSig(pr.prod)===r.sig&&(r.type==='Phone'||r.type==='Tablet'?pwRom(pr.prod)===r.rom:true))return {price:pr.std,kind:'rrp'};
   return null}
-// Zboží.cz offers for a row: the cheapest in-stock offer per shop across its versions
-function pwComp(r){const st=S.pw.st||{};const by={};
-  const add=(c,src)=>{if(!c?.offers)return;for(const o of c.offers){if(!o.shop)continue;const cur=by[o.shop];const better=!cur||(o.avail==='in')>(cur.avail==='in')||((o.avail==='in')===(cur.avail==='in')&&o.price<cur.price);if(better)by[o.shop]={...o,plain:o.price,price:o.promoPrice??o.price,url:c.url,at:c.at,src}}};
-  for(const e of r.eans)add(st.comp?.[e],e);for(const k of r.xs||[])add(st.compx?.[k],k);return by}
+// Zboží.cz offers for a row (model + storage): the best offer per shop across its colour versions
+function pwComp(r){const st=S.pw.st||{};const by={};const c=st.zr?.[r.key];if(!c?.offers)return by;
+  for(const o of c.offers){if(!o.shop)continue;by[o.shop]={...o,plain:o.price,price:o.promoPrice??o.price,url:o.url||c.url,at:c.at,src:r.key}}return by}
+// the model name without storage and colour, for finding the product on Zboží.cz ("A7 Pro 5G 6GB/256GB Shine Titanium" -> "A7 Pro 5G")
+const pwModel=r=>{const n=r.virtual?r.name:S.products.get(r.eans[0])?.display||r.name;return String(n).split(/\s+(?=\d+\s*(?:GB|TB)?\s*[/+]\s*\d|\d+\s*(?:GB|TB)\b)/i)[0].trim()}
 function pwCell(r,shop){const st=S.pw.st||{};const v=[];let none=false;
   for(const e of r.eans){const k=shop+'|'+e;const l=st.links?.[k];if(!l)continue;if(l.none){none=true;continue}const L=st.latest?.[k]||{};v.push({ean:e,key:k,url:l.url,src:l.src,...L,plain:L.price,price:L.promoPrice??L.price})}
   // a shop's own page first; Zboží.cz when there is no link or the page can't be read (Alza)
@@ -922,7 +923,6 @@ function pwRows(){
   const addV=(id,name,xk)=>{const nm=pwClean(name);const sig=pwSig(nm);if(!sig)return;const type=guessType(nm);const rom=type==='Phone'||type==='Tablet'?pwRom(name):null;const key=`${sig}|${rom||''}|${type}`;
     let r=by.get(key);if(!r){r={key,sig,rom,type,series:'',eans:[],xs:[],virtual:true,src:name};by.set(key,r)}if(id&&!r.eans.includes(id))r.eans.push(id);if(xk)r.xs.push(xk)};
   for(const [k,l] of Object.entries(st.links||{})){const id=k.split('|')[1];if(S.products.has(id))continue;const nm=l.name||st.latest?.[k]?.name;if(nm)addV(id,nm,null)}
-  for(const [k,c] of Object.entries(st.compx||{}))if(c.offers?.length&&c.name)addV(null,c.name,k);
   const rows=[...by.values()];
   for(const r of rows){
     if(r.virtual){const base=rows.find(x=>!x.virtual&&x.sig===r.sig&&x.type===r.type);const stor=r.rom?pwStor(r.src):'';
@@ -962,8 +962,9 @@ const hashStr=s=>{let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;
 // the server pairs shop pages to our products by EAN, so it gets the list of EANs we sell
 async function pwSyncProducts(){const items=[...S.products.values()].filter(p=>/^\d{8,14}$/.test(p.ean)&&!p.unmatched).map(p=>({ean:p.ean,name:p.name||p.display}));
   // the products on the Prices tab are also looked up on Zboží.cz every day
-  const watch=[...new Set(pwRows().filter(r=>!r.virtual).flatMap(r=>r.eans))].sort();
-  const h=hashStr(items.map(i=>i.ean).sort().join(',')+'|'+watch.join(','));if(!items.length||S.pw.st?.productsHash===h)return;await pwPost({op:'products',items,watch,hash:h})}
+  const rows=pwRows().filter(r=>!r.virtual);const watch=[...new Set(rows.flatMap(r=>r.eans))].sort();
+  const models=rows.filter(r=>!r.eol).map(r=>({key:r.key,model:pwModel(r),rom:r.rom||null,type:r.type}));
+  const h=hashStr(items.map(i=>i.ean).sort().join(',')+'|'+watch.join(',')+'|'+JSON.stringify(models));if(!items.length||S.pw.st?.productsHash===h)return;await pwPost({op:'products',items,watch,models,hash:h})}
 // pages without an EAN: pair by model, storage and type when exactly one of our products fits
 function pwGuess(c,rows){const sig=pwSig(c.name),rom=pwRom(c.name),ty=guessType(String(c.name||'').replace(/\s+[|–—]\s+[^|–—]*$/,''));
   if(c.ean&&S.products.has(c.ean)){const r=rows.find(r=>r.eans.includes(c.ean));if(r)return {r,ean:c.ean}}
@@ -1016,7 +1017,7 @@ function renderPW(){
   const stat={ok:['reading fine','t-good'],blocked:['blocks reading','t-crit'],error:['pages failing','t-ser'],new:['nothing found yet','t-n']};
   const zs=st.shops?.zbozi||{};const zN=rows.filter(r=>Object.keys(r.comp||{}).length).length;
   $('#pwShops').innerHTML=`<div class="pws"><div class="t"><i style="background:${PBY['OPPO E-shop'].color}"></i><b>OPPO e-shop</b><span class="tag t-good">reference</span></div><small>${fmt((S.prices?.items||[]).length)} products from oppo.com/cz/store${oppoAt?' · read '+esc(dShort(oppoAt)):''}</small></div>`+
-    `<div class="pws"><div class="t"><i style="background:${P.ink2}"></i><b>Zboží.cz</b><span class="tag ${zs.status==='blocked'?'t-crit':zN?'t-good':'t-n'}">${zs.status==='blocked'?'blocks reading':zN?'fills the gaps':'not read yet'}</span></div><small>${fmt(zN)} of ${fmt(rows.length)} products found${zs.checkedAt?' · read '+esc(dLong(zs.checkedAt)):''}. Used for Alza and for shops without a link.</small>${!zN&&zs.lastErr?`<small style="color:#ffb38a">Last answer: ${esc(zs.lastErr)}</small>`:''}${!zN&&!zs.lastErr&&zs.lastNone?`<small style="color:#ffb38a">Zboží.cz found none of ${fmt(zs.lastNone)} EANs.</small>`:''}</div>`+
+    `<div class="pws"><div class="t"><i style="background:${P.ink2}"></i><b>Zboží.cz</b><span class="tag ${zs.status==='blocked'?'t-crit':zN?'t-good':'t-n'}">${zs.status==='blocked'?'blocks reading':zN?'fills the gaps':'not read yet'}</span></div><small>${fmt(zN)} of ${fmt(rows.filter(r=>!r.virtual&&!r.eol).length)} products found${zs.checkedAt?' · read '+esc(dLong(zs.checkedAt)):''}. Used for Alza and for shops without a link.</small>${zs.lastErr?`<small style="color:#ffb38a">Last answer: ${esc(zs.lastErr)}</small>`:''}${(()=>{const n=rows.filter(r=>!r.virtual&&!r.eol&&st.zr?.[r.key]?.none).length;return n?`<small>${fmt(n)} not found by name; paste their Zboží.cz link in the product detail.</small>`:''})()}</div>`+
     shops.map(s=>{const x=st.shops?.[s.id]||{};const n=Object.entries(st.links||{}).filter(([k,l])=>k.startsWith(s.id+'|')&&l.url).length;const syncOk=x.via==='sync'&&Date.now()-Date.parse(x.syncAt||0)<3*864e5;const [lab,cls]=x.via==='sync'?(syncOk?['read from a Mac','t-good']:['Mac sync late','t-ser']):stat[x.status||(n?'ok':'new')]||stat.new;const nz=rows.filter(r=>r.cells[s.id]?.via).length;
       return `<div class="pws"><div class="t"><i style="background:${pwCol(s)}"></i><b>${esc(s.name)}</b><span class="tag ${cls}">${lab}</span></div><small>${fmt(n)} page${n===1?'':'s'} linked${x.checkedAt?' · checked '+esc(dShort(x.checkedAt)):x.discAt?' · searched '+esc(dShort(x.discAt)):''}${nz?` · ${fmt(nz)} price${nz===1?'':'s'} via Zboží`:''}</small>${x.via==='sync'?`<small>${syncOk?'Read':'Last read'} on ${esc(dLong(x.syncAt))} by the shop sync on a computer (${fmt(x.syncN||0)} price${x.syncN===1?'':'s'}).${syncOk?'':' Until it runs again, prices come from Zboží.cz.'}</small>`:x.status==='blocked'?`<small>${esc(s.domain)} turns away automatic reading, so its prices come from Zboží.cz${nz?'':' (none found there yet)'}.</small>`:x.discNote&&!n?`<small>${esc(x.discNote)}</small>`:''}${st.usedN?.[s.id]?`<small>Skipping ${fmt(st.usedN[s.id])} used or unpacked page${st.usedN[s.id]===1?'':'s'}${x.usedRemoved?` (${fmt(x.usedRemoved)} were paired and got unpaired)`:''}; only new products are compared.</small>`:''}<div class="acts"><button class="btn sm ghost" data-disc="${s.id}" title="Look for OPPO product pages on ${esc(s.domain)}"${S.pw.busy?' disabled':''}>Find pages</button><button class="btn sm ghost${pwArmed(s.id)?' warn':''}" data-reset="${s.id}" title="Forget ${esc(s.name)}'s links (also the ones paired by hand), prices and history, then find its pages and read the prices again"${S.pw.busy?' disabled':''}>${pwArmed(s.id)?'Sure? Click again':'Start over'}</button></div></div>`}).join('');
   // alerts
@@ -1058,7 +1059,9 @@ function pwDetail(r){const st=S.pw.st||{};
       ${none?`<div class="pwv"><span class="muted">Marked as not sold here.</span><button class="btn sm ghost" data-unnone="${esc(s.id)}">Undo</button></div>`:`<div class="pwadd"><input data-url="${esc(s.id)}" placeholder="${c?.v?.length?'Add another version: ':'Paste the product page from '}${esc(s.domain)}"><button class="btn sm" data-add="${esc(s.id)}">Save link</button>${c?.v?.length?'':`<button class="btn sm ghost" data-none="${esc(s.id)}">Not sold here</button>`}</div>`}</div>`}).join('');
   const fam=pwFam(r),famL=pwFamL(r);const eolBox=r.eol?`<div class="pwv" style="margin:0 0 10px"><span class="tag t-n">end of life</span><span class="muted">${r.eol.startsWith('family:')?`The whole ${esc(famL)} family is marked as end of life.`:'Marked as end of life.'}</span><button class="btn sm ghost" data-uneol="${esc(r.eol)}">Track again</button></div>`
     :`<div class="pwv" style="margin:0 0 10px"><span class="muted">No longer sold?</span><button class="btn sm ghost" data-eol="row:${esc(r.key)}">End of life: this product</button>${fam?`<button class="btn sm ghost" data-eol="family:${esc(fam)}">End of life: all ${esc(famL)}</button>`:''}</div>`;
-  return `<div class="in"><div>${eolBox}${eds}</div><div><div class="chart" style="height:260px"><div class="ch" id="pwChart"></div></div><p class="note">Price at each shop since tracking started; "(Zboží)" means the offer was read on Zboží.cz. ${r.virtual?'This version is not in our data; it was found on the shops or on Zboží.cz.':'EANs: '+esc(r.eans.join(', '))+'.'}</p></div></div>`}
+  const z=st.zr?.[r.key],zl=st.zlinks?.[r.key];
+  const zbox=r.virtual?'':`<div class="pwed"><div class="h"><i class="sw2" style="background:${P.ink2}"></i><b>Zboží.cz</b>${z?.err?`<span class="tag t-ser" title="${esc(z.err)}">read failed</span>`:''}</div>${z?.url&&!z.none?`<div class="pwv"><a href="${esc(z.url)}" target="_blank" rel="noopener">${esc(z.name||'product page')}</a><small class="muted">${fmt((z.offers||[]).filter(o=>o.shop).length)} of our shops${z.versions?.length?' · '+esc(z.versions.join(', ')):''}${z.at?' · '+esc(dShort(z.at)):''}${zl?' · link added by hand':''}</small></div>`:''}${z?.none?`<div class="pwv"><span class="muted">${z.note?esc(z.note.charAt(0).toUpperCase()+z.note.slice(1)):`Not found by name${z.names?.length?` (tried ${esc(z.names.join(', '))})`:''}`}.</span></div>`:''}${z?.err?`<div class="pwv"><span class="muted">${esc(z.err)}</span></div>`:''}${!z?'<div class="pwv"><span class="muted">Not looked up yet; that happens with the next check.</span></div>':''}<div class="pwadd"><input data-zurl placeholder="${zl?'Replace the Zboží.cz link':'Paste the product page from zbozi.cz'}"><button class="btn sm" data-zadd="1">Save link</button>${zl?'<button class="btn sm ghost" data-zrm="1">Find by name again</button>':''}</div></div>`;
+  return `<div class="in"><div>${eolBox}${eds}${zbox}</div><div><div class="chart" style="height:260px"><div class="ch" id="pwChart"></div></div><p class="note">Price at each shop since tracking started; "(Zboží)" means the offer was read on Zboží.cz. ${r.virtual?'This version is not in our data; it was found on the shops or on Zboží.cz.':'EANs: '+esc(r.eans.join(', '))+'.'}</p></div></div>`}
 function pwChart(r){const st=S.pw.st||{};const today=new Date().toISOString().slice(0,10);const series=[];
   const line=(name,color,h)=>{if(!h?.length)return;const d=h.filter(x=>x[1]!=null).map(x=>[x[0],x[1]]);if(!d.length)return;d.push([today,d[d.length-1][1]]);series.push({name,type:'line',step:'end',showSymbol:false,data:d,lineStyle:{width:2,color},itemStyle:{color}})};
   if(r.ref?.code)line('OPPO e-shop',PBY['OPPO E-shop'].color,st.history?.['oppo|'+r.ref.code]);
@@ -1077,11 +1080,13 @@ function setRrw(n){S.f.rrw=Math.max(1,Math.min(26,+n||4));store('rrw',S.f.rrw);r
   $('#pwOnly').onclick=()=>{S.pw.only=!S.pw.only;renderPW()};
   $('#pwEol').onclick=()=>{S.pw.eol=!S.pw.eol;renderPW()};
   panel.addEventListener('click',e=>{const t=e.target;if(t.closest('a'))return;const r=S.pw.view?.rows||[];
-    const b=t.closest('[data-disc],[data-reset],[data-add],[data-none],[data-unnone],[data-rm],[data-used],[data-pair],[data-dismiss],[data-track],[data-eol],[data-uneol]');
+    const b=t.closest('[data-disc],[data-reset],[data-add],[data-zadd],[data-zrm],[data-none],[data-unnone],[data-rm],[data-used],[data-pair],[data-dismiss],[data-track],[data-eol],[data-uneol]');
     if(b){const d=b.dataset;const row=r.find(x=>x.key===S.pw.open);
       if(d.eol||d.uneol){pwPost({op:'eol',key:d.eol||d.uneol,on:!!d.eol}).then(()=>{if(d.eol)S.pw.open=null;renderPW();pwBadge();toast(d.eol?'Marked as end of life; it no longer shows in the alerts.':'Tracked again.')}).catch(e=>toast(e.message));return}
       if(d.disc)return pwFind(d.disc);
       if(d.reset){if(pwArm(d.reset))pwReset(d.reset);return}
+      if((d.zadd||d.zrm)&&row){const url=d.zadd?b.parentElement.querySelector('input').value.trim():'';if(d.zadd&&!url)return toast('Paste the link to the product on zbozi.cz first.');if(S.pw.busy)return;S.pw.busy='link';pwHead();
+        return pwPost({op:'zlink',key:row.key,url}).then(j=>{const z=j.result;toast(!url?'Looking it up by name again.':z?.err?`Saved, but the page couldn't be read: ${z.err}.`:z?.none?`Saved. ${z.note||'Nothing for this storage on that page.'}`:`Saved. Zboží.cz lists ${fmt((z?.offers||[]).filter(o=>o.shop).length)} of our shops for it.`)}).catch(e=>toast(e.message,6000)).finally(()=>{S.pw.busy='';render();pwBadge()})}
       if(d.used){const [shop,ean]=d.used.split('|');return pwLink(shop,ean,{url:'',used:true},'Unpaired. That page is skipped from now on.')}
       if(d.add&&row){const url=b.parentElement.querySelector('input').value.trim();if(!url)return toast('Paste the link to the product page first.');const free=row.eans.find(e=>!S.pw.st.links?.[d.add+'|'+e])||(row.virtual?row.newId:row.eans[0]);return pwLink(d.add,free,{url,name:row.virtual?row.name:undefined},'Saved.')}
       if(d.none&&row)return pwLink(d.none,row.eans[0]||row.newId,{none:true});
@@ -1094,7 +1099,7 @@ function setRrw(n){S.f.rrw=Math.max(1,Math.min(26,+n||4));store('rrw',S.f.rrw);r
       return}
     if(t.closest('input,select,button,.pwdet'))return;
     const tr=t.closest('[data-open]');if(tr){S.pw.open=S.pw.open===tr.dataset.open?null:tr.dataset.open;renderPW();if(S.pw.open)document.querySelector('#pwTable tr.open')?.scrollIntoView({block:'nearest'})}});
-  panel.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.pwadd input'))e.target.parentElement.querySelector('[data-add]').click()});
+  panel.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.pwadd input'))e.target.parentElement.querySelector('[data-add],[data-zadd]').click()});
 })();
 
 function renderManual(){
