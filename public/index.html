@@ -21,6 +21,7 @@
 .btn.sm{min-height:32px;padding:0 10px;font-size:12.5px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .nav a{cursor:pointer;padding:7px 10px}
+.wsel.from{max-width:150px}.wsel.from.on{border-color:var(--accent);color:var(--fg)}
 .card-head{flex-wrap:wrap;row-gap:10px}.card-head>div:first-child{flex:1 1 280px;min-width:0}
 @media (max-width:760px){.card-head .tools{flex-wrap:wrap}.card-head .seg{max-width:100%;overflow-x:auto}}
 .topbar-in{gap:14px}.topbar .chip{white-space:nowrap}
@@ -224,6 +225,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
   <div class="in">
     <div class="wk" role="group" aria-label="Week">
       <span class="lbl">Week</span>
+      <select class="wsel from" id="wFrom" aria-label="From week" title="Sum several weeks: pick the first week here"></select>
       <button class="wbtn" id="wPrev" title="Previous week (←)" aria-label="Previous week">‹</button>
       <select class="wsel" id="wSel" aria-label="Week to show"></select>
       <button class="wbtn" id="wNext" title="Next week (→)" aria-label="Next week">›</button>
@@ -433,7 +435,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
 </main>
 
 <aside class="drawer" id="drawer" aria-hidden="true">
-  <header><div><div class="muted" id="dwMeta" style="font-size:12.5px"></div><h2 id="dwTitle"></h2></div><button class="btn x" id="dwClose">Close</button></header>
+  <header><div><div class="muted" id="dwMeta" style="font-size:12.5px"></div><h2 id="dwTitle"></h2></div><div style="display:flex;gap:8px;align-items:center"><div class="seg sm" id="dwView" title="Master: this colour · Basic: all colours of the model added together"><button data-view="master">Master</button><button data-view="basic">Basic</button></div><button class="btn x" id="dwClose">Close</button></div></header>
   <div class="body" id="dwBody"></div>
 </aside>
 <div class="modal" id="mapper"><div class="in" id="mapperIn"></div></div>
