@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
   "cleanUrls": true,
+  "regions": ["fra1"],
   "redirects": [{ "source": "/runrates", "destination": "/", "permanent": false }],
   "crons": [{ "path": "/api/pricewatch", "schedule": "23 4 * * *" }],
   "functions": { "api/pricewatch.js": { "maxDuration": 60 } },
