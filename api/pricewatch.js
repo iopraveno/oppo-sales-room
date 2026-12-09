@@ -205,7 +205,13 @@ async function runCompare({ deadline, force = false }) {
     for (const [src, r] of [...Object.entries(res), ...Object.entries(resx)]) for (const o of r.offers || []) if (o.shop) pushHist(st, `z|${o.shop}|${src}`, o.price, o.avail, at.slice(0, 10));
     for (const k of Object.keys(st.compx)) if (!want.has(k) && Date.now() - (Date.parse(st.compx[k].tried || 0) || 0) > 7 * 864e5) delete st.compx[k];
     const okN = Object.values(res).filter((r) => r.offers).length;
-    st.shops.zbozi = { ...(st.shops.zbozi || {}), status: blocked >= 2 ? 'blocked' : okN || !todo.length ? 'ok' : (st.shops.zbozi?.status || 'new'), checkedAt: todo.length ? at : st.shops.zbozi?.checkedAt, found: Object.values(st.comp).filter((c) => c.offers).length };
+    // why nothing came back, for the shop card
+    const errs = {};
+    for (const r of Object.values(res)) if (r.err) errs[r.err] = (errs[r.err] || 0) + 1;
+    const topErr = Object.entries(errs).sort((x, y) => y[1] - x[1])[0];
+    const noneN = Object.values(res).filter((r) => r.none).length;
+    st.shops.zbozi = { ...(st.shops.zbozi || {}), status: blocked >= 2 ? 'blocked' : okN || !todo.length ? 'ok' : (st.shops.zbozi?.status || 'new'), checkedAt: todo.length ? at : st.shops.zbozi?.checkedAt, found: Object.values(st.comp).filter((c) => c.offers).length,
+      ...(todo.length ? { lastErr: topErr ? `${topErr[0]} (${topErr[1]}×)` : undefined, lastNone: noneN || undefined, lastOk: okN } : {}) };
     if (todo.length) st.compAt = at;
     st.running = null;
     return { st, left: todo.filter((e) => !res[e]).length + xdue.filter(([k]) => !resx[k]).length, done: Object.keys(res).length + Object.keys(resx).length };
