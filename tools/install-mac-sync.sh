@@ -38,10 +38,26 @@ if [[ ! -f "$DIR/sync.env" || "${KEEP:-y}" =~ ^[Nn] ]]; then
   read -r -p "Dashboard address (e.g. https://oppo-sales-room.vercel.app): " SITE
   read -r -s -p "Dashboard password: " DASH; echo
   read -r -s -p "Upload password (Enter if there is none): " UPLOAD; echo
-  read -r -p "Also read Alza through alza-mcp-community (downloads it and a browser)? [y/N] " ALZA
-  [[ "${ALZA:-n}" =~ ^[Yy] ]] && ALZA=1 || ALZA=0
   umask 077
-  printf 'SITE=%s\nDASHBOARD_PASSWORD=%s\nUPLOAD_PASSWORD=%s\nALZA_MCP=%s\n' "${SITE%/}" "$DASH" "$UPLOAD" "$ALZA" > "$DIR/sync.env"
+  printf 'SITE=%s\nDASHBOARD_PASSWORD=%s\nUPLOAD_PASSWORD=%s\n' "${SITE%/}" "$DASH" "$UPLOAD" > "$DIR/sync.env"
+fi
+
+# which shops to read (asked every time, so a shop can be added later by running this again)
+setopt() { grep -v "^$1=" "$DIR/sync.env" > "$DIR/sync.env.tmp" || true; echo "$1=$2" >> "$DIR/sync.env.tmp"; mv "$DIR/sync.env.tmp" "$DIR/sync.env"; chmod 600 "$DIR/sync.env"; }
+cur() { grep -q "^$1=1" "$DIR/sync.env" && echo y || echo n; }
+read -r -p "Read Alza through alza-mcp-community (downloads it and a browser)? [$(cur ALZA_MCP)] " A; A="${A:-$(cur ALZA_MCP)}"
+[[ "$A" =~ ^[Yy] ]] && setopt ALZA_MCP 1 || setopt ALZA_MCP 0
+read -r -p "Read Planeo through a browser on this Mac? [$(cur PLANEO)] " B; B="${B:-$(cur PLANEO)}"
+if [[ "$B" =~ ^[Yy] ]]; then
+  setopt PLANEO 1
+  echo "Installing the browser helper (playwright-core) into $REPO ..."
+  (cd "$REPO" && npm install --no-save --no-audit --no-fund --silent playwright-core@1)
+  if [[ ! -d "/Applications/Google Chrome.app" ]]; then
+    echo "Google Chrome isn't installed; downloading Playwright's Chromium (~150 MB) ..."
+    (cd "$REPO" && npx -y playwright@1 install chromium)
+  fi
+else
+  setopt PLANEO 0
 fi
 
 cat > "$PLIST" <<PLIST

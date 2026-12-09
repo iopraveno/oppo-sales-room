@@ -66,7 +66,7 @@ const S={base:null,meta:null,draft:null,files:[],products:new Map(),facts:new Ma
  aliases:{},set:{...DEF_SET},mappers:{},mpMap:{},f:{partners:new Set(),cats:new Set(),series:'',from:null,to:null,q:'',cmp:'prev',range:12,rrw:load('rrw',4)},tab:'overview',weeks:[],rr:{g:'model',s:'all'},batchWeek:null,manual:[]};
 const draft=()=>S.draft||(S.draft={files:[],master:null,manual:[],aliases:{},mappers:{},settings:null});
 const hasDraft=()=>!!S.draft&&(S.draft.files.length||S.draft.master||S.draft.manual.length||Object.keys(S.draft.aliases).length||Object.keys(S.draft.mappers).length||S.draft.settings);
-S.man={p:'Orange',w:null,extra:{}};S.cmpv={g:'model',s:'all'};S.ms={w:4,g:'model'};S.prices={items:[],changes:[],fetchedAt:null};S.rrp=new Map();S.priceRows=[];
+S.man={p:'Orange',w:null,extra:{}};S.view=load('view','master');S.basic=new Map();S.dosv={c:'all',s:'name'};S.cmpv={g:'model',s:'all'};S.ms={w:4,g:'model'};S.prices={items:[],changes:[],fetchedAt:null};S.rrp=new Map();S.priceRows=[];
 window.__rr=S;
 
 /* ================= product matching ================= */
@@ -425,7 +425,7 @@ function process(){
   const lastSo=soW.find(w=>(S.wrep.get(w)?.size||0)>=Math.max(1,Math.ceil(maxRep/2)))??sorted[sorted.length-1];S.lastSo=lastSo??null;
   if(S.f.to==null||!S.weeks.includes(S.f.to)||(hasDraft()&&S.f.autoTo))S.f.to=lastSo??null,S.f.autoTo=true;
   syncRange();
-  computeRrp();
+  computeRrp();buildBasic();
 }
 function snapshot(){
   return {v:1,savedAt:new Date().toISOString(),
@@ -480,6 +480,12 @@ function eligible(){
 function each(fn){for(const f of S.facts.values())if(E.pset.has(f.p)&&E.eset.has(f.ean))fn(f)}
 function weekly(field,keyFn){const m=new Map();each(f=>{const v=f[field];if(!v)return;const k=keyFn(f);let o=m.get(k);if(!o){o={};m.set(k,o)}o[f.w]=(o[f.w]||0)+v});return m}
 function totals(w){const t={so:0,st:0,si:0,invD:0,invR:0,rev:0,ord:0,rep:new Set()};each(f=>{if(f.w!==w)return;const k=PBY[f.p].kind;if(k!=='dist')t.so+=f.so||0;t.st+=f.st||0;if(k==='dist')t.si+=f.si||0;if(k==='dist')t.invD+=f.inv||0;else t.invR+=f.inv||0;if(f.p==='OPPO E-shop'){t.rev+=f.rev||0;t.ord+=f.ord||0}if(f.so||f.inv||f.st)t.rep.add(f.p)});return t}
+// Master = every colour on its own row; Basic = colours of the same model, storage and type merged.
+function buildBasic(){const groups=new Map();for(const p of S.products.values()){if(p.unmatched)continue;const rom=p.type==='Phone'||p.type==='Tablet'?romOf(p):null;const k=`${p.type}|${pwSig(p.name||p.model||p.display)}|${rom||''}`;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
+  S.basic=new Map();for(const [k,list] of groups){const name=list.length>1?commonWords(list.map(p=>p.display)):list[0].display;for(const p of list)S.basic.set(p.ean,{key:'b:'+k,name,n:list.length})}}
+const basic=()=>S.view==='basic';
+const gKey=ean=>basic()?(S.basic.get(ean)?.key||ean):ean;
+const gName=p=>basic()?(S.basic.get(p.ean)?.name||p.display):p.display;
 // Runrate = plain average weekly sell-out over the last N weeks up to the chosen week; N is chosen in the runrate box.
 const RRW=[2,4,6,8,12];
 const rrN=()=>Math.max(1,Math.min(26,+S.f.rrw||4));
@@ -490,12 +496,12 @@ function dosTag(d){if(d==null)return '<span class="tag t-n">no stock</span>';if(
 function rrRows(group){
   const w0=S.f.to;if(w0==null)return [];const N=rrN(),L=2*N;const W=[];let k=w0;for(let i=0;i<L;i++){W.unshift(k);k=prevW(k)}const Wi=Object.fromEntries(W.map((w,i)=>[w,i]));
   const rows=new Map();
-  each(f=>{const i=Wi[f.w];if(i==null)return;const p=S.products.get(f.ean);if(!p)return;const key=group==='series'?p.series:group==='partner'?f.ean+'|'+f.p:f.ean;
+  each(f=>{const i=Wi[f.w];if(i==null)return;const p=S.products.get(f.ean);if(!p)return;const key=group==='series'?p.series:group==='partner'?gKey(f.ean)+'|'+f.p:gKey(f.ean);
     let r=rows.get(key);if(!r){r={key,p,partner:group==='partner'?f.p:'',series:p.series,so:Array(L).fill(0),vs:Array(L).fill(0),invD:0,invR:0,si:0,st:0,nP:new Set()};rows.set(key,r)}
     const kd=PBY[f.p].kind;const u=kd!=='dist'?(f.so||0):group==='partner'?(f.st||0):0;r.so[i]+=u;const rp=rrpOf(f.ean);if(rp)r.vs[i]+=u*rp;
     if(i===L-1){if(kd==='dist')r.invD+=f.inv||0;else r.invR+=f.inv||0;r.si+=f.si||0;r.st+=f.st||0}
     if((f.so||f.inv)&&i===L-1)r.nP.add(f.p)});
-  const out=[...rows.values()].map(r=>{const rr=sum(r.so.slice(N))/N,pr=sum(r.so.slice(0,N))/N,stock=r.invD+r.invR;const rrp=group==='series'?null:rrpOf(r.p.ean);const share=group==='partner'&&PBY[r.partner]?.kind!=='dist'?(()=>{let t=0;for(const x of rows.values())if(x.p.ean===r.p.ean&&PBY[x.partner]?.kind!=='dist')t+=sum(x.so.slice(N));return t?sum(r.so.slice(N))/t*100:null})():null;const val=sum(r.vs.slice(N))/N;return {...r,W,rr,pr,chg:pct(rr,pr),stock,dos:dos(stock,rr),wos:rr>0?stock/rr:null,last:r.so[L-1],name:group==='series'?r.series:r.p.display,rrp,share,val:val||(rrp===null&&group!=='series'?null:val)}});
+  const out=[...rows.values()].map(r=>{const rr=sum(r.so.slice(N))/N,pr=sum(r.so.slice(0,N))/N,stock=r.invD+r.invR;const rrp=group==='series'?null:rrpOf(r.p.ean);const share=group==='partner'&&PBY[r.partner]?.kind!=='dist'?(()=>{let t=0;for(const x of rows.values())if(x.p.ean===r.p.ean&&PBY[x.partner]?.kind!=='dist')t+=sum(x.so.slice(N));return t?sum(r.so.slice(N))/t*100:null})():null;const val=sum(r.vs.slice(N))/N;return {...r,W,rr,pr,chg:pct(rr,pr),stock,dos:dos(stock,rr),wos:rr>0?stock/rr:null,last:r.so[L-1],name:group==='series'?r.series:gName(r.p),rrp,share,val:val||(rrp===null&&group!=='series'?null:val)}});
   return out;
 }
 
@@ -512,11 +518,11 @@ function chart(id,opt,onClick){
 }
 const axisC=()=>({axisLine:{lineStyle:{color:P.line2}},axisTick:{show:false},axisLabel:{color:P.ink2,fontSize:11},splitLine:{lineStyle:{color:P.line}}});
 function empty(id,msg){const c=CH[id];if(c){c.dispose();delete CH[id]}const el=document.getElementById(id);if(el)el.innerHTML=`<div class="empty">${esc(msg)}</div>`}
-function hbar(id,items,{color,onClick,valFmt=fmt,tip}={}){
+function hbar(id,items,{color,onClick,valFmt=fmt,tip,labW=190}={}){
   if(!items.length)return empty(id,'Nothing to show for this selection.');
   const el=document.getElementById(id);const it=[...items].reverse();const narrow=(el?.clientWidth||600)<440;
   chart(id,{grid:{left:4,right:items.some(x=>x.lab)?92:52,top:4,bottom:4,containLabel:true},xAxis:{type:'value',show:false},
-   yAxis:{type:'category',data:it.map(x=>x.label),...axisC(),axisLine:{show:false},axisLabel:{color:P.fg2,fontSize:12,width:narrow?110:190,overflow:'truncate'}},
+   yAxis:{type:'category',data:it.map(x=>x.label),...axisC(),axisLine:{show:false},axisLabel:{color:P.fg2,fontSize:12,width:narrow?110:labW,overflow:'truncate'}},
    tooltip:{trigger:'item',formatter:p=>`<b>${esc(it[p.dataIndex].label)}</b><br>${esc(valFmt(it[p.dataIndex].value))}${tip?'<br><span style="color:'+P.ink2+'">'+esc(tip(it[p.dataIndex]))+'</span>':''}`},
    series:[{type:'bar',barMaxWidth:16,data:it.map(x=>({value:x.value,itemStyle:{color:x.color||color||P.accent,borderRadius:[0,4,4,0]}})),label:{show:true,position:'right',color:P.ink,fontSize:11,formatter:p=>it[p.dataIndex].lab??valFmt(p.value)}}]},
    p=>onClick&&onClick(it[p.dataIndex]));
@@ -540,7 +546,7 @@ function render(){
 }
 function renderFresh(){
   const m=S.meta;let t='No data published yet';
-  if(S.storeError)t='Storage not connected';else if(m&&m.updatedAt){const d=new Date(m.updatedAt);t=`Updated ${d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})} · ${m.updatedBy||''}`}
+  if(S.storeError)t='Storage not connected';else if(m&&m.updatedAt){const d=new Date(m.updatedAt);t=`Data ${d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})} ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}`;$('#freshness').parentElement.title=`Published ${d.toLocaleString('en-GB')}${m.updatedBy?' by '+m.updatedBy:''}`}
   if(hasDraft())t='Preview, not published';
   $('#freshness').textContent=t;
 }
@@ -567,21 +573,22 @@ function renderFilters(){
   const ser=[...new Set([...S.products.values()].filter(p=>!p.unmatched).map(p=>p.series))].sort();
   const all=[...S.products.values()].filter(p=>!p.unmatched).length;const shown=[...E.eset].filter(e=>!S.products.get(e)?.unmatched).length;
   const act=S.f.partners.size||S.f.cats.size||S.f.series||S.f.q;const allP=!S.f.partners.size,allC=!S.f.cats.size;
-  $('#filters').innerHTML=`<div class="fgrp"><span>Partners</span><button class="fchip all${allP?' on':''}" data-pall="1" title="${allP?'All partners are shown':'Show all partners again'}">All</button>${PIDS.map(id=>`<button class="fchip${allP||S.f.partners.has(id)?' on':''}" data-p="${esc(id)}" title="${allP?'Click to show only this partner, then click others to add them':S.f.partners.has(id)?'Click to remove':'Click to add'}"><i style="background:${pColor(id)}"></i>${esc(id==='Mobil Pohotovost'?'Mobil Poh.':id)}</button>`).join('')}</div>
-   <div class="fgrp"><span>Category</span><button class="fchip all${allC?' on':''}" data-call="1" title="${allC?'All categories are shown':'Show all categories again'}">All</button>${CATS.map(c=>`<button class="fchip${allC||S.f.cats.has(c)?' on':''}" data-c="${c}" title="${allC?'Click to show only this category, then click others to add them':S.f.cats.has(c)?'Click to remove':'Click to add'}">${c}</button>`).join('')}</div>
+  $('#filters').innerHTML=`<div class="fgrp"><span>Partners</span><button class="fchip all${allP?' on':''}" data-pall="1" title="${allP?'All partners are shown':'Show all partners again'}">All</button>${PIDS.map(id=>`<button class="fchip${allP||S.f.partners.has(id)?' on':''}" data-p="${esc(id)}" title="${allP||S.f.partners.has(id)?'Click to hide this partner':'Click to show this partner again'}"><i style="background:${pColor(id)}"></i>${esc(id==='Mobil Pohotovost'?'Mobil Poh.':id)}</button>`).join('')}</div>
+   <div class="fgrp"><span>Category</span><button class="fchip all${allC?' on':''}" data-call="1" title="${allC?'All categories are shown':'Show all categories again'}">All</button>${CATS.map(c=>`<button class="fchip${allC||S.f.cats.has(c)?' on':''}" data-c="${c}" title="${allC||S.f.cats.has(c)?'Click to hide this category':'Click to show this category again'}">${c}</button>`).join('')}</div>
    <div class="fgrp"><span>Series</span><select class="sel" id="fSeries" aria-label="Series"><option value="">All series</option>${ser.map(x=>`<option${x===S.f.series?' selected':''}>${esc(x)}</option>`).join('')}</select></div>
+   <div class="fgrp"><span>Detail</span><div class="seg sm" id="fView"><button data-view="master" class="${basic()?'':'on'}" title="Every colour on its own row">Master</button><button data-view="basic" class="${basic()?'on':''}" title="Colours of the same model and storage together">Basic</button></div></div>
    <div class="fgrp"><span>Charts</span><div class="seg sm" id="fRange">${RANGES.map(([v,l])=>`<button data-r="${v}" class="${S.f.range===v?'on':''}">${l}</button>`).join('')}</div></div>
    ${act?`<div class="fsum">${S.f.q?`<button class="fchip on" id="fQ" title="Remove the search">Search: “${esc(S.f.q)}” ✕</button>`:''}<span>Showing <b>${fmt(shown)}</b> of ${fmt(all)} products${S.f.partners.size?`, <b>${S.f.partners.size}</b> of ${nP} partners`:''}</span><button class="fchip" id="fReset">Reset filters</button></div>`:''}`;
   const bits=[...S.f.partners].concat([...S.f.cats],S.f.series?[S.f.series]:[],S.f.q?[`“${S.f.q}”`]:[]);
   $('#fAct').innerHTML=bits.length?`<span title="${esc(bits.join(', '))}">Filtered: <b>${esc(bits.length>3?bits.slice(0,2).join(', ')+' +'+(bits.length-2):bits.join(', '))}</b></span><button class="fchip" data-reset="1">Reset</button>`:'';
 }
 // the URL keeps the tab, week, comparison and filters, so a link opens exactly the same view
-function stateHash(){const f=S.f;const q=new URLSearchParams();if(f.to!=null&&!f.autoTo)q.set('w',f.to);if(f.cmp&&f.cmp!=='prev')q.set('vs',f.cmp.replace('wk:',''));if(f.range!==12)q.set('r',f.range);if(rrN()!==4)q.set('rw',rrN());
+function stateHash(){const f=S.f;const q=new URLSearchParams();if(f.to!=null&&!f.autoTo)q.set('w',f.to);if(f.cmp&&f.cmp!=='prev')q.set('vs',f.cmp.replace('wk:',''));if(f.range!==12)q.set('r',f.range);if(rrN()!==4)q.set('rw',rrN());if(basic())q.set('v','basic');
   if(f.partners.size)q.set('p',[...f.partners].join(','));if(f.cats.size)q.set('c',[...f.cats].join(','));if(f.series)q.set('s',f.series);if(f.q)q.set('q',f.q);const t=q.toString();return '#'+S.tab+(t?'?'+t:'')}
 function writeHash(){const h=stateHash();if(decodeURIComponent(location.hash)!==decodeURIComponent(h))try{history.replaceState(null,'',h)}catch(e){}}
 function readHash(){const [t,qs]=location.hash.slice(1).split('?');if(TABS.includes(t))S.tab=t;const q=new URLSearchParams(qs||'');const f=S.f;
   if(q.has('w')){f.to=+q.get('w');f.autoTo=false}else f.autoTo=true;
-  const v=q.get('vs');f.cmp=v?(/^\d{4}$/.test(v)?'wk:'+v:v):'prev';f.range=q.has('r')?(+q.get('r')||0):12;if(q.has('rw'))f.rrw=Math.max(1,Math.min(26,+q.get('rw')||4));
+  const v=q.get('vs');f.cmp=v?(/^\d{4}$/.test(v)?'wk:'+v:v):'prev';f.range=q.has('r')?(+q.get('r')||0):12;if(q.has('rw'))f.rrw=Math.max(1,Math.min(26,+q.get('rw')||4));if(q.has('v'))S.view=q.get('v')==='basic'?'basic':'master';
   f.partners=new Set((q.get('p')||'').split(',').filter(x=>PIDS.includes(x)));f.cats=new Set((q.get('c')||'').split(',').filter(x=>CATS.includes(x)));f.series=q.get('s')||'';f.q=q.get('q')||''}
 const delta=(c,label)=>c==null||!isFinite(c)?'':`<span class="${c>=0?'up':'down'}">${c>=0?'▲':'▼'} ${fmt(Math.abs(c))}%</span> ${label||''}`;
 function kpi(label,val,note){return `<div class="kpi"><div class="k-label">${esc(label)}</div><div class="k-val">${val}</div><div class="k-note">${note||'&nbsp;'}</div></div>`}
@@ -625,9 +632,14 @@ function renderOverview(){
   const sp=new Map();each(f=>{if(f.w===w0&&f.inv)sp.set(f.p,(sp.get(f.p)||0)+f.inv)});
   $('#subStock').textContent=`Units on hand in ${wkL(w0)}. Click a partner to focus on it.`;
   hbar('chStock',[...sp].sort((a,b)=>b[1]-a[1]).map(([label,value])=>({label,value,color:pColor(label)})),{onClick:x=>togglePartner(x.label,true),tip:x=>KINDL[PBY[x.label].kind]});
-  const rows=rrRows('model').filter(r=>r.stock>0).sort((a,b)=>b.stock-a.stock).slice(0,18);
-  $('#subDos').innerHTML=`Biggest stocks in ${esc(wkL(w0))} ÷ ${rrN()}-week runrate. <span style="color:${STAT.crit}">■</span> under ${S.set.low} days <span style="color:${STAT.good}">■</span> healthy <span style="color:${STAT.ser}">■</span> over ${S.set.high} days or no sales.`;
-  hbar('chDos',rows.map(r=>{const v=r.dos===Infinity?180:Math.min(r.dos,180);const st=r.dos===Infinity||r.dos>S.set.high?'ser':r.dos<S.set.low?'crit':'good';return {label:r.name,value:v,color:STAT[st],lab:r.dos===Infinity?'no sales':fmt(r.dos)+' days',ean:r.p.ean,r}}),{valFmt:v=>fmt(v)+' days',tip:x=>`Stock ${fmt(x.r.stock)} · runrate ${fmt(x.r.rr,1)} a week`,onClick:x=>openDrawer(x.ean)});
+  const TR={Phone:0,Tablet:1,Watch:2,Audio:3,ACC:4};const dv=S.dosv;
+  document.querySelectorAll('#dosCat button').forEach(b=>b.classList.toggle('on',b.dataset.c===dv.c));document.querySelectorAll('#dosSort button').forEach(b=>b.classList.toggle('on',b.dataset.s===dv.s));
+  const byName=(a,b)=>(TR[a.p.type]??5)-(TR[b.p.type]??5)||a.name.localeCompare(b.name,'en',{numeric:true,sensitivity:'base'});
+  const dsort=r=>r.dos===Infinity?1e9:r.dos;
+  const rows=rrRows('model').filter(r=>(r.stock>0||r.rr>0)&&(dv.c==='all'||r.p.type===dv.c)).sort(dv.s==='days'?(a,b)=>dsort(a)-dsort(b):byName);
+  {const box=document.getElementById('chDos').parentElement;const h=Math.max(220,rows.length*24+16);if(box.style.height!==h+'px'){box.style.height=h+'px';CH.chDos?.resize?.()}}
+  $('#subDos').innerHTML=`${fmt(rows.length)} ${basic()?'models':'products'} with stock or sales in ${esc(wkL(w0))}, stock ÷ ${rrN()}-week runrate. <span style="color:${STAT.crit}">■</span> under ${S.set.low} days <span style="color:${STAT.good}">■</span> healthy <span style="color:${STAT.ser}">■</span> over ${S.set.high} days or no sales.`;
+  hbar('chDos',rows.map(r=>{const v=r.dos===Infinity?180:Math.min(r.dos,180);const st=r.dos===Infinity||r.dos>S.set.high?'ser':r.dos<S.set.low?'crit':'good';return {label:r.name,value:v,color:STAT[st],lab:r.dos===Infinity?'no sales':!r.stock?'out of stock':fmt(r.dos)+' days',ean:r.p.ean,r}}),{labW:300,valFmt:v=>fmt(v)+' days',tip:x=>`Stock ${fmt(x.r.stock)} · runrate ${fmt(x.r.rr,1)} a week`,onClick:x=>openDrawer(x.ean)});
   const hm=weekly('so',f=>PBY[f.p].kind==='dist'?null:f.ean);hm.delete(null);
   const top=[...hm].map(([e,o])=>[e,sum(W.map(w=>o[w]||0))]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,22);
   if(!top.length)empty('chHeat','No sell-out in this selection.');else{
@@ -637,7 +649,10 @@ function renderOverview(){
      visualMap:{min:0,max:Math.max(mx,1),show:false,inRange:{color:P.seq}},tooltip:{formatter:p=>`${esc(ys[p.value[1]])}<br>${esc(wkL(W[p.value[0]]))}: <b>${p.value[2]==='-'?0:fmt(p.value[2])}</b>`},
      series:[{type:'heatmap',data,itemStyle:{borderColor:P.surface,borderWidth:2,borderRadius:4},label:{show:!narrow&&W.length<=14,fontSize:10,color:P.ink,formatter:p=>p.value[2]==='-'?'':p.value[2]}}]},p=>openDrawer(eans[p.value[1]]))}
 }
-function togglePartner(id,solo){if(solo){if(S.f.partners.size===1&&S.f.partners.has(id))S.f.partners.clear();else S.f.partners=new Set([id])}else{S.f.partners.has(id)?S.f.partners.delete(id):S.f.partners.add(id);if(S.f.partners.size===PIDS.length)S.f.partners.clear()}render()}
+// Chips work like ticks: All = every chip ticked; a click unticks (or ticks back) one. Nothing ticked means All again.
+// Charts and search still focus on one partner (solo).
+function toggleIn(set,all,id){if(!set.size){for(const x of all)if(x!==id)set.add(x)}else{set.has(id)?set.delete(id):set.add(id)}if(set.size===all.length||!set.size)set.clear()}
+function togglePartner(id,solo){if(solo){if(S.f.partners.size===1&&S.f.partners.has(id))S.f.partners.clear();else S.f.partners=new Set([id])}else toggleIn(S.f.partners,PIDS,id);render()}
 const spark=a=>{const mx=Math.max(1,...a);const pts=a.map((v,i)=>`${(i*76/(a.length-1)+2).toFixed(1)},${(20-v/mx*17).toFixed(1)}`).join(' ');return `<svg width="80" height="22" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${P.accent}" stroke-width="1.6"/></svg>`};
 const TBL={};
 function table(host,cols,rows,{key='def',sort,dir=-1,onRow,limit=150,foot}={}){
@@ -670,7 +685,7 @@ function renderCompare(){
   table('cmpPt',[{k:'id',l:'Partner',cls:'nm',h:r=>`<span class="sw2" style="background:${pColor(r.id)}"></span><b>${esc(r.id)}</b>${!r.rep?'<small>no report in '+esc(A)+'</small>':''}`},{k:'a',l:A,num:1,h:r=>`<b>${fmt(r.a)}</b>`},{k:'b',l:ci.avg?'Avg':B,num:1,h:r=>r.repB?fmtC(r.b,ci):'<span class="muted">–</span>'},{k:'d',l:'Change',num:1,h:r=>dcell(r.d,r.dp)},{k:'sha',l:'Share',num:1,h:r=>shCell(r.sha,r.dist)},{k:'shd',l:'Share Δ',num:1,h:r=>ppCell(r.shd)},{k:'ia',l:'Stock '+A,num:1,h:r=>r.ia?fmt(r.ia):'<span class="muted">–</span>'},{k:'di',l:'Stock Δ',num:1,h:r=>r.ia||r.ib?dcell(r.di):'<span class="muted">–</span>'}],prs,
     {key:'cmpPt',sort:'a',onRow:r=>togglePartner(r.id,true),foot:(()=>{const so=prs.filter(r=>PBY[r.id].kind!=='dist');return {id:'<b>Sell-out total</b><small>retail, operators, e-shop</small>',a:`<b>${fmt(sum(so.map(r=>r.a)))}</b>`,b:fmtC(sum(so.map(r=>r.b)),ci),d:dcell(sum(so.map(r=>r.d)),pct(sum(so.map(r=>r.a)),sum(so.map(r=>r.b)))),ia:fmt(sum(prs.map(r=>r.ia))),di:dcell(sum(prs.map(r=>r.di)))}})()});
   // by product: sell-out (retail) plus distributor sell-through shown separately
-  const rows=new Map();each(f=>{const p=S.products.get(f.ean);if(!p)return;const key=g==='series'?p.series:f.ean;let r=rows.get(key);if(!r)rows.set(key,r={key,p,name:g==='series'?p.series:p.display,a:0,b:0,sta:0,stb:0,ia:0,ib:0,pa:new Set()});
+  const rows=new Map();each(f=>{const p=S.products.get(f.ean);if(!p)return;const key=g==='series'?p.series:gKey(f.ean);let r=rows.get(key);if(!r)rows.set(key,r={key,p,name:g==='series'?p.series:gName(p),a:0,b:0,sta:0,stb:0,ia:0,ib:0,pa:new Set()});
     const dist=PBY[f.p].kind==='dist';if(f.w===w0){if(dist)r.sta+=f.st||0;else{r.a+=f.so||0;if(f.so)r.pa.add(f.p)}r.ia+=f.inv||0}if(bset.has(f.w)){if(dist)r.stb+=(f.st||0)/n;else r.b+=(f.so||0)/n;r.ib+=(f.inv||0)/n}});
   let list=[...rows.values()].filter(r=>r.a||r.b||r.sta||r.stb||r.ia||r.ib).map(r=>({...r,d:r.a-r.b,dp:pct(r.a,r.b),dst:r.sta-r.stb,di:r.ia-r.ib}));
   const sh=S.cmpv.s;const cnt={up:list.filter(r=>r.d>0).length,down:list.filter(r=>r.d<0).length,new:list.filter(r=>r.a>0&&!r.b).length,gone:list.filter(r=>!r.a&&r.b>0).length};
@@ -716,7 +731,7 @@ function renderShare(){
   const w0=S.f.to;const win=S.ms.w===1?[w0]:[0,1,2,3].map(i=>backW(w0,i));const ws=new Set(win);const g=S.ms.g;
   document.querySelectorAll('#msWin button').forEach(b=>b.classList.toggle('on',+b.dataset.w===S.ms.w));document.querySelectorAll('#msGroup button').forEach(b=>b.classList.toggle('on',b.dataset.g===g));
   const rows=new Map();const used=new Set();const tot={u:0,by:{}};
-  each(f=>{if(!ws.has(f.w)||PBY[f.p].kind==='dist'||!f.so)return;const p=S.products.get(f.ean);if(!p)return;const key=g==='series'?p.series:f.ean;let r=rows.get(key);if(!r)rows.set(key,r={key,p,name:g==='series'?p.series:p.display,u:0,by:{}});r.u+=f.so;r.by[f.p]=(r.by[f.p]||0)+f.so;used.add(f.p);tot.u+=f.so;tot.by[f.p]=(tot.by[f.p]||0)+f.so});
+  each(f=>{if(!ws.has(f.w)||PBY[f.p].kind==='dist'||!f.so)return;const p=S.products.get(f.ean);if(!p)return;const key=g==='series'?p.series:gKey(f.ean);let r=rows.get(key);if(!r)rows.set(key,r={key,p,name:g==='series'?p.series:gName(p),u:0,by:{}});r.u+=f.so;r.by[f.p]=(r.by[f.p]||0)+f.so;used.add(f.p);tot.u+=f.so;tot.by[f.p]=(tot.by[f.p]||0)+f.so});
   const parts=SOP.filter(id=>used.has(id));
   $('#msSub').textContent=`Share of sell-out units, ${S.ms.w===1?wkL(w0):wkL(win[3])+'–'+wkL(w0)}. Retail, operators and the e-shop; distributors are left out because their units go on to these partners.`;
   const cell=(n,u)=>{if(!n)return '<span class="muted">–</span>';const v=n/u*100;return `<span class="shc" style="background:rgba(52,232,158,${(0.06+v/100*0.5).toFixed(2)})" title="${fmt(n)} of ${fmt(u)} units">${fmt(v,v<10?1:0)}%</span>`};
@@ -901,14 +916,20 @@ function pwRows(){
     if(r.virtual){const base=rows.find(x=>!x.virtual&&x.sig===r.sig&&x.type===r.type);const stor=r.rom?pwStor(r.src):'';
       r.series=base?.series||'';r.name=base&&stor?base.name.replace(/\b\d+GB\/\d+(GB|TB)\b|\b\d+\s*(GB|TB)\b/i,stor):pwClean(r.src);if(base&&stor&&r.name===base.name)r.name=base.name+' '+stor;r.newId=pwXid(r.sig,r.rom)}
     else{r.eans.sort();r.name=r.eans.length>1?commonWords(r.eans.map(e=>S.products.get(e).display)):S.products.get(r.eans[0]).display}
-    r.ref=pwRef(r);r.comp=pwComp(r);r.cells={};for(const s of pwShops())r.cells[s.id]=pwCell(r,s.id)}
+    r.ref=pwRef(r);r.comp=pwComp(r);r.cells={};for(const s of pwShops())r.cells[s.id]=pwCell(r,s.id);r.eol=pwEol(r)}
   const TR={Phone:0,Tablet:1,Watch:2,Audio:3,ACC:4};return rows.sort((a,b)=>(TR[a.type]??5)-(TR[b.type]??5)||a.series.localeCompare(b.series)||a.name.localeCompare(b.name));
 }
 // IRD and Setos: the latest week each reported stock, and the units of a row's EANs in it
 function pwDistWeeks(){const out={};for(const P0 of PARTNERS.filter(x=>x.kind==='dist')){let w=null;for(const f of S.facts.values())if(f.p===P0.id&&f.inv!=null&&(w==null||f.w>w))w=f.w;out[P0.id]=w}return out}
 function pwDist(r,dw){const set=new Set(r.eans);return Object.entries(dw).map(([p,w])=>{if(w==null)return {p,n:null,w:null};let n=0;for(const f of S.facts.values())if(f.p===p&&f.w===w&&set.has(f.ean))n+=f.inv||0;return {p,n,w}})}
+// End of life: whole model families (e.g. Reno15) or single products, hidden from the alerts and the table
+const pwNorm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+const pwFamL=r=>{const t=String(r.series||r.name||'').split(/\s+/);const i=t.findIndex(x=>/\d/.test(x));return t.slice(0,i<0?1:i+1).join(' ')};
+const pwFam=r=>pwNorm(pwFamL(r));
+function pwEol(r){for(const e of S.pw.st?.eol||[]){const [k,v]=[e.slice(0,e.indexOf(':')),e.slice(e.indexOf(':')+1)];
+  if(k==='family'&&(pwNorm(r.series).startsWith(v)||pwNorm(r.name).startsWith(v)))return e;if(k==='row'&&r.key===v)return e}return null}
 function pwAlerts(rows){const tol=+S.pw.tol||0;const diff=[],out=[];
-  for(const r of rows){
+  for(const r of rows){if(r.eol)continue;
     if(r.ref?.kind==='eshop'&&r.ref.avail&&r.ref.avail!=='in')out.push({r,s:{id:'oppo',name:'OPPO e-shop',partner:'OPPO E-shop'},avail:r.ref.avail,url:r.ref.url});
     for(const s of pwShops()){const c=r.cells[s.id];if(!c||c.none||(c.err&&!c.via))continue;
       if(c.price!=null&&r.ref?.price){const d=c.price-r.ref.price;const pct=d/r.ref.price;if(!pwSame(c.price,r.ref.price)&&Math.abs(pct)*100>=tol)diff.push({r,s,c,d,pct})}
@@ -987,7 +1008,8 @@ function renderPW(){
     :'<div class="empty">Everything linked is in stock.</div>';
   // product × shop table
   const q=norm(S.pw.q);const cat=S.pw.cat;const alertKeys=new Set([...al.diff,...al.out].map(x=>x.r.key));
-  const vis=rows.filter(r=>(cat==='all'||r.type===cat)&&(!q||norm(r.name+' '+r.series+' '+r.eans.join(' ')).includes(q))&&(!S.pw.only||alertKeys.has(r.key)));
+  const nEol=rows.filter(r=>r.eol).length;$('#pwEol').hidden=!nEol;$('#pwEol').textContent=`End of life (${nEol})`;$('#pwEol').classList.toggle('on',!!S.pw.eol);
+  const vis=rows.filter(r=>(!!r.eol===!!S.pw.eol)&&(cat==='all'||r.type===cat)&&(!q||norm(r.name+' '+r.series+' '+r.eans.join(' ')).includes(q))&&(!S.pw.only||alertKeys.has(r.key)));
   document.querySelectorAll('#pwCat button').forEach(b=>b.classList.toggle('on',b.dataset.c===cat));$('#pwOnly').classList.toggle('on',S.pw.only);
   const cell=(r,s)=>{const c=r.cells[s.id];if(!c)return `<td class="c"><span class="muted add" title="Add the ${esc(s.name)} link">+</span></td>`;
     if(c.none&&c.price==null)return '<td class="c"><span class="muted">not sold</span></td>';
@@ -998,7 +1020,7 @@ function renderPW(){
     return `<td class="c${c.err&&!c.via?' stale':''}" title="${esc(tip)}">${fmt(c.price)}${d!=null?`<span class="d ${pwSame(c.price,r.ref.price)?'eq':d<0?'lo':'hi'}">${pwSame(c.price,r.ref.price)?'same':pctS(d)}</span>`:''}${c.avail&&c.avail!=='in'?`<span class="st">${AV[c.avail]?.[0]||''}</span>`:''}${c.promoCode?`<span class="st code">code ${esc(c.promoCode)}</span>`:''}${c.gift?'<span class="st muted">+ gift</span>':''}${c.via?'<span class="st muted">Zboží</span>':''}</td>`};
   const ref=r=>!r.ref?'<td class="c"><span class="muted">–</span></td>':`<td class="c">${r.ref.url?`<a href="${esc(r.ref.url)}" target="_blank" rel="noopener">${fmt(r.ref.price)}</a>`:fmt(r.ref.price)}${r.ref.kind==='rrp'?'<span class="st muted">RRP (plan)</span>':r.ref.promo?`<span class="st code" title="The e-shop price uses code ${esc(r.ref.promo)}${r.ref.rrp?'; '+fmt(r.ref.rrp)+' Kč without it':''}">code ${esc(r.ref.promo)}</span>${r.ref.rrp>r.ref.price?`<span class="st muted">${fmt(r.ref.rrp)} without</span>`:''}`:r.ref.rrp&&r.ref.rrp>r.ref.price?`<span class="st muted">RRP ${fmt(r.ref.rrp)}</span>`:''}${r.ref.avail&&r.ref.avail!=='in'?`<span class="st">${AV[r.ref.avail]?.[0]||''}</span>`:''}</td>`;
   const cols=2+shops.length;
-  $('#pwTable').innerHTML=`<table class="tbl pwt"><thead><tr><th>Product</th><th class="r">OPPO e-shop</th>${shops.map(s=>`<th class="r"><i class="sw2" style="background:${pwCol(s)}"></i>${esc(s.name.replace(' (Fast)',''))}</th>`).join('')}</tr></thead><tbody>${vis.map(r=>`<tr class="cl${S.pw.open===r.key?' open':''}" data-open="${esc(r.key)}"><td class="nm"><b>${esc(r.name)}</b><small>${esc(r.type)} · ${r.virtual?'not in our data':`${r.eans.length} EAN${r.eans.length>1?'s':''}`}${alertKeys.has(r.key)?' · <span style="color:#ffb38a">alert</span>':''}</small></td>${ref(r)}${shops.map(s=>cell(r,s)).join('')}</tr>${S.pw.open===r.key?`<tr class="pwdet"><td colspan="${cols}">${pwDetail(r)}</td></tr>`:''}`).join('')}</tbody></table>${vis.length?'':'<div class="empty">Nothing matches.</div>'}`;
+  $('#pwTable').innerHTML=`<table class="tbl pwt"><thead><tr><th>Product</th><th class="r">OPPO e-shop</th>${shops.map(s=>`<th class="r"><i class="sw2" style="background:${pwCol(s)}"></i>${esc(s.name.replace(' (Fast)',''))}</th>`).join('')}</tr></thead><tbody>${vis.map(r=>`<tr class="cl${S.pw.open===r.key?' open':''}" data-open="${esc(r.key)}"><td class="nm"><b>${esc(r.name)}</b><small>${esc(r.type)} · ${r.virtual?'not in our data':`${r.eans.length} EAN${r.eans.length>1?'s':''}`}${r.eol?' · end of life':''}${alertKeys.has(r.key)?' · <span style="color:#ffb38a">alert</span>':''}</small></td>${ref(r)}${shops.map(s=>cell(r,s)).join('')}</tr>${S.pw.open===r.key?`<tr class="pwdet"><td colspan="${cols}">${pwDetail(r)}</td></tr>`:''}`).join('')}</tbody></table>${vis.length?'':'<div class="empty">Nothing matches.</div>'}`;
   if(S.pw.open){const r=vis.find(x=>x.key===S.pw.open);if(r)pwChart(r)}
   // found pages that need pairing
   const cands=pwCands();$('#pwCandBox').hidden=!cands.length;
@@ -1012,7 +1034,9 @@ function pwDetail(r){const st=S.pw.st||{};
     const vers=(c?.v||[]).map(v=>`<div class="pwv"><a href="${esc(v.url)}" target="_blank" rel="noopener" title="${esc(v.url)}">${esc(v.name||v.url.replace(/^https?:\/\//,''))}</a>${v.price!=null?`<b>${fmt(v.price)} Kč</b>`:''}${v.promoCode?`<span class="code">code ${esc(v.promoCode)}${v.plain&&v.plain!==v.price?`, ${fmt(v.plain)} Kč without`:''}</span>`:''}${avTag(v.avail)}${v.err?`<span class="tag t-ser" title="${esc(v.err)}">read failed</span>`:''}<small class="muted">${v.src==='manual'?'added by hand':v.src==='match'?'paired by name':v.src==='sync'?'read by the shop sync':'found automatically'}${v.at?' · '+esc(dShort(v.at)):''}</small><button class="btn sm ghost" data-rm="${esc(v.key)}">Remove</button></div>`).join('');
     return `<div class="pwed"><div class="h"><i class="sw2" style="background:${pwCol(s)}"></i><b>${esc(s.name)}</b>${st.shops?.[s.id]?.status==='blocked'?'<span class="tag t-crit">blocks reading</span>':''}</div>${vers}${c?.z?`<div class="pwv"><span class="muted">Zboží.cz</span><b>${fmt(c.z.price)} Kč</b>${c.z.promoCode?`<span class="code">code ${esc(c.z.promoCode)}${c.z.plain&&c.z.plain!==c.z.price?`, ${fmt(c.z.plain)} Kč without`:''}</span>`:''}${avTag(c.z.avail)}${c.z.gift?`<span class="muted" title="${esc(c.z.gift)}">+ gift</span>`:''}<a href="${esc(c.z.url)}" target="_blank" rel="noopener" title="${esc(c.z.name||'')}">${esc(c.z.name||'offer on Zboží.cz')}</a><small class="muted">${c.via?'used for this shop':'the shop page is used instead'}${c.z.at?' · '+esc(dShort(c.z.at)):''}</small></div>`:''}
       ${none?`<div class="pwv"><span class="muted">Marked as not sold here.</span><button class="btn sm ghost" data-unnone="${esc(s.id)}">Undo</button></div>`:`<div class="pwadd"><input data-url="${esc(s.id)}" placeholder="${c?.v?.length?'Add another version: ':'Paste the product page from '}${esc(s.domain)}"><button class="btn sm" data-add="${esc(s.id)}">Save link</button>${c?.v?.length?'':`<button class="btn sm ghost" data-none="${esc(s.id)}">Not sold here</button>`}</div>`}</div>`}).join('');
-  return `<div class="in"><div>${eds}</div><div><div class="chart" style="height:260px"><div class="ch" id="pwChart"></div></div><p class="note">Price at each shop since tracking started; "(Zboží)" means the offer was read on Zboží.cz. ${r.virtual?'This version is not in our data; it was found on the shops or on Zboží.cz.':'EANs: '+esc(r.eans.join(', '))+'.'}</p></div></div>`}
+  const fam=pwFam(r),famL=pwFamL(r);const eolBox=r.eol?`<div class="pwv" style="margin:0 0 10px"><span class="tag t-n">end of life</span><span class="muted">${r.eol.startsWith('family:')?`The whole ${esc(famL)} family is marked as end of life.`:'Marked as end of life.'}</span><button class="btn sm ghost" data-uneol="${esc(r.eol)}">Track again</button></div>`
+    :`<div class="pwv" style="margin:0 0 10px"><span class="muted">No longer sold?</span><button class="btn sm ghost" data-eol="row:${esc(r.key)}">End of life: this product</button>${fam?`<button class="btn sm ghost" data-eol="family:${esc(fam)}">End of life: all ${esc(famL)}</button>`:''}</div>`;
+  return `<div class="in"><div>${eolBox}${eds}</div><div><div class="chart" style="height:260px"><div class="ch" id="pwChart"></div></div><p class="note">Price at each shop since tracking started; "(Zboží)" means the offer was read on Zboží.cz. ${r.virtual?'This version is not in our data; it was found on the shops or on Zboží.cz.':'EANs: '+esc(r.eans.join(', '))+'.'}</p></div></div>`}
 function pwChart(r){const st=S.pw.st||{};const today=new Date().toISOString().slice(0,10);const series=[];
   const line=(name,color,h)=>{if(!h?.length)return;const d=h.filter(x=>x[1]!=null).map(x=>[x[0],x[1]]);if(!d.length)return;d.push([today,d[d.length-1][1]]);series.push({name,type:'line',step:'end',showSymbol:false,data:d,lineStyle:{width:2,color},itemStyle:{color}})};
   if(r.ref?.code)line('OPPO e-shop',PBY['OPPO E-shop'].color,st.history?.['oppo|'+r.ref.code]);
@@ -1020,6 +1044,7 @@ function pwChart(r){const st=S.pw.st||{};const today=new Date().toISOString().sl
   if(!series.length||series.every(x=>x.data[0][0]===today))return empty('pwChart','The price history fills in with the daily checks.');
   chart('pwChart',{grid:{left:8,right:16,top:34,bottom:8,containLabel:true},legend:{top:0,textStyle:{color:P.ink2,fontSize:11},icon:'roundRect',itemWidth:10,itemHeight:4},
     tooltip:{trigger:'axis',valueFormatter:v=>fmt(v)+' Kč'},xAxis:{type:'time',...axisC(),splitLine:{show:false}},yAxis:{type:'value',scale:true,...axisC(),axisLabel:{color:P.ink2,fontSize:11,formatter:v=>v>=1e4?fmt(v/1e3,v%1e3?1:0)+'k':fmt(v)}},series})}
+(function wireDos(){$('#dosCat').onclick=e=>{const b=e.target.closest('[data-c]');if(b){S.dosv.c=b.dataset.c;render()}};$('#dosSort').onclick=e=>{const b=e.target.closest('[data-s]');if(b){S.dosv.s=b.dataset.s;render()}}})();
 function setRrw(n){S.f.rrw=Math.max(1,Math.min(26,+n||4));store('rrw',S.f.rrw);render()}
 (function wireRr(){$('#rrSeg').onclick=e=>{const b=e.target.closest('[data-rw]');if(b)setRrw(b.dataset.rw)};$('#rrFrom').onchange=e=>setRrw(e.target.value)})();
 (function wirePW(){const panel=$('#p-prices');if(!panel)return;
@@ -1028,9 +1053,11 @@ function setRrw(n){S.f.rrw=Math.max(1,Math.min(26,+n||4));store('rrw',S.f.rrw);r
   $('#pwQ').oninput=e=>{S.pw.q=e.target.value;renderPW()};
   $('#pwCat').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.pw.cat=b.dataset.c;renderPW()};
   $('#pwOnly').onclick=()=>{S.pw.only=!S.pw.only;renderPW()};
+  $('#pwEol').onclick=()=>{S.pw.eol=!S.pw.eol;renderPW()};
   panel.addEventListener('click',e=>{const t=e.target;if(t.closest('a'))return;const r=S.pw.view?.rows||[];
-    const b=t.closest('[data-disc],[data-add],[data-none],[data-unnone],[data-rm],[data-pair],[data-dismiss],[data-track]');
+    const b=t.closest('[data-disc],[data-add],[data-none],[data-unnone],[data-rm],[data-pair],[data-dismiss],[data-track],[data-eol],[data-uneol]');
     if(b){const d=b.dataset;const row=r.find(x=>x.key===S.pw.open);
+      if(d.eol||d.uneol){pwPost({op:'eol',key:d.eol||d.uneol,on:!!d.eol}).then(()=>{if(d.eol)S.pw.open=null;renderPW();pwBadge();toast(d.eol?'Marked as end of life; it no longer shows in the alerts.':'Tracked again.')}).catch(e=>toast(e.message));return}
       if(d.disc)return pwFind(d.disc);
       if(d.add&&row){const url=b.parentElement.querySelector('input').value.trim();if(!url)return toast('Paste the link to the product page first.');const free=row.eans.find(e=>!S.pw.st.links?.[d.add+'|'+e])||(row.virtual?row.newId:row.eans[0]);return pwLink(d.add,free,{url,name:row.virtual?row.name:undefined},'Saved.')}
       if(d.none&&row)return pwLink(d.none,row.eans[0]||row.newId,{none:true});
@@ -1301,7 +1328,7 @@ document.addEventListener('dragover',e=>{e.preventDefault();$('#drop').classList
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#drop').classList.remove('over')});
 document.addEventListener('drop',e=>{e.preventDefault();$('#drop').classList.remove('over');if(e.dataTransfer?.files?.length)handleFiles(e.dataTransfer.files)});
 $('#tabs').onclick=e=>{const a=e.target.closest('a[data-t]');if(a){e.preventDefault();setTab(a.dataset.t)}};
-$('#filters').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.p)togglePartner(d.p,false);else if(d.pall){S.f.partners.clear();render()}else if(d.call){S.f.cats.clear();render()}else if(d.c){S.f.cats.has(d.c)?S.f.cats.delete(d.c):S.f.cats.add(d.c);if(S.f.cats.size===CATS.length)S.f.cats.clear();render()}else if(d.r!=null){S.f.range=+d.r;render()}else if(b.id==='fQ'){S.f.q='';render()}else if(b.id==='fReset'){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';$('#q').value='';render()}};
+$('#filters').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.view){S.view=d.view;store('view',S.view);render();return}if(d.p)togglePartner(d.p,false);else if(d.pall){S.f.partners.clear();render()}else if(d.call){S.f.cats.clear();render()}else if(d.c){toggleIn(S.f.cats,CATS,d.c);render()}else if(d.r!=null){S.f.range=+d.r;render()}else if(b.id==='fQ'){S.f.q='';render()}else if(b.id==='fReset'){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';$('#q').value='';render()}};
 $('#filters').onchange=e=>{if(e.target.id==='fSeries'){S.f.series=e.target.value;render()}};
 $('#wSel').onchange=e=>setWeek(+e.target.value);$('#wPrev').onclick=()=>stepWeek(-1);$('#wNext').onclick=()=>stepWeek(1);$('#cSel').onchange=e=>{S.f.cmp=e.target.value;render()};
 $('#fAct').onclick=e=>{if(e.target.closest('[data-reset]')){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';$('#q').value='';render()}};

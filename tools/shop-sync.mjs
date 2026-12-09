@@ -6,7 +6,10 @@
 //   - Alza through alza-mcp-community (recommended by Alza for price checking), which drives a real
 //     browser on this machine. Off unless ALZA_MCP=1 is set (the installer asks). The first run downloads it
 //     and its Chromium (~100 MB).
-//   - Planeo like any shop page: its product pages carry the price, stock and EAN as structured data.
+//   - Planeo (on Planeo's own suggestion) through a browser on this Mac, because it refuses plain automated
+//     requests even from home connections: Google Chrome if installed, otherwise Playwright's Chromium. Its
+//     product pages carry the price, stock and EAN as structured data. Only when PLANEO=1 (the installer asks
+//     and installs the browser helper, playwright-core, into this folder).
 // Prices go to the dashboard's price checker; while this keeps running, the server stops trying those shops,
 // and if it stops for more than three days the dashboard falls back to Zboží.cz.
 //
@@ -15,12 +18,13 @@
 //   DASHBOARD_PASSWORD  the password to open the dashboard
 //   UPLOAD_PASSWORD     the upload password (if the dashboard has one)
 //   ALZA_MCP=1          also read Alza through alza-mcp-community
+//   PLANEO=1            also read Planeo through a browser on this Mac
 // Usage: node tools/shop-sync.mjs [--only alza|planeo] [--limit N] [--dry]
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
-import { shopById, shopHome, ownsUrl, getText, readOffer, readPromo, pageText, hrefs, looksBlocked, romOfName } from '../lib/pricewatch.js';
+import { shopById, shopHome, ownsUrl, readOffer, readPromo, pageText, hrefs, looksBlocked, romOfName } from '../lib/pricewatch.js';
 
 const ENV_FILE = join(homedir(), '.oppo-sales-room', 'sync.env');
 if (existsSync(ENV_FILE)) {
@@ -79,7 +83,8 @@ function startMcp(cmd) {
   let buf = '';
   let id = 0;
   const wait = new Map();
-  p.stderr.on('data', (d) => { if (process.env.SYNC_DEBUG) process.stderr.write(d); });
+  let errTail = '';
+  p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-600); if (process.env.SYNC_DEBUG) process.stderr.write(d); });
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', (d) => {
     buf += d;
@@ -103,7 +108,7 @@ function startMcp(cmd) {
   });
   return {
     async start() {
-      await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error('alza-mcp-community did not start (is Node.js 20+ installed?)'); })]);
+      await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error(`did not start${errTail.trim() ? ': ' + errTail.trim().split('\n').slice(-2).join(' ') : ''}`); })]);
       send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     },
     async tool(name, args) {
@@ -153,9 +158,32 @@ async function syncAlza(st, eans, names) {
   return items;
 }
 
-/* ---------- Planeo: plain product pages ---------- */
-async function readPlaneo(shop, url, ean) {
-  const r = await getText(url, shop);
+/* ---------- Planeo: product pages in a browser ---------- */
+// Planeo answers plain requests with HTTP 403, so its pages are opened in a headless browser on this Mac.
+async function openBrowser() {
+  let pw;
+  try { pw = await import('playwright-core'); } catch {
+    try { pw = await import('playwright'); } catch { throw new Error('the browser helper is missing: run  bash tools/install-mac-sync.sh  again and answer yes to Planeo'); }
+  }
+  const { chromium } = pw.default || pw;
+  const tries = process.env.SYNC_CHROME ? [{ executablePath: process.env.SYNC_CHROME }] : [{ channel: 'chrome' }, {}];
+  let browser = null, last = null;
+  for (const opt of tries) { try { browser = await chromium.launch({ headless: true, ...opt }); break; } catch (e) { last = e; } }
+  if (!browser) throw new Error(`no browser to open Planeo with (install Google Chrome): ${String(last?.message || last).split('\n')[0]}`);
+  const ctx = await browser.newContext({ locale: 'cs-CZ' });
+  const page = await ctx.newPage();
+  return {
+    async get(url) {
+      try {
+        const r = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        return { status: r ? r.status() : 0, ok: r ? r.ok() : false, url: page.url(), text: await page.content() };
+      } catch (e) { return { status: 0, ok: false, url, text: '', err: String(e.message || e).split('\n')[0] }; }
+    },
+    close: () => browser.close().catch(() => {}),
+  };
+}
+async function readPlaneo(get, shop, url, ean) {
+  const r = await get(url);
   if (looksBlocked(r)) throw new Error(`Planeo refused the page (HTTP ${r.status})`);
   if (!r.ok) return { err: r.err || `HTTP ${r.status}` };
   const o = readOffer(r.text, r.url, ean);
@@ -163,39 +191,49 @@ async function readPlaneo(shop, url, ean) {
   const promo = readPromo(pageText(r.text), o.price);
   return { url: cleanUrl(r.url), name: o.name, ean: o.ean, price: o.price, promoPrice: promo?.promoPrice ?? undefined, promoCode: promo?.promoCode, avail: o.avail };
 }
-async function findPlaneo(shop, ean, ours) {
+async function findPlaneo(get, shop, ean, ours) {
   for (const q of [ean, ours.replace(/^oppo\s+/i, 'OPPO ')].filter(Boolean)) {
-    const s = await getText(`${shopHome(shop)}/vyhledavani$a1013-search?query=${encodeURIComponent(q)}`, shop);
+    const s = await get(`${shopHome(shop)}/vyhledavani$a1013-search?query=${encodeURIComponent(q)}`);
     if (looksBlocked(s)) throw new Error(`Planeo refused the search (HTTP ${s.status})`);
     if (!s.ok) continue;
     const links = hrefs(s.text, s.url, shop).filter((u) => /oppo/i.test(u) && !/vyhledavani|\/kosik|\/prihlaseni|#/.test(u)).slice(0, 4);
     for (const u of links) {
-      const r = await readPlaneo(shop, u, ean);
+      const r = await readPlaneo(get, shop, u, ean);
       if (r.ean === ean) return r;
-      await sleep(500);
+      await sleep(600);
     }
   }
   return null;
 }
+// products Planeo doesn't sell are looked up again after a week, not every day
+const MISS_FILE = join(homedir(), '.oppo-sales-room', 'planeo-misses.json');
+const readMisses = () => { try { return JSON.parse(readFileSync(MISS_FILE, 'utf8')); } catch { return {}; } };
 async function syncPlaneo(st, eans, names) {
   const shop = shopById('planeo');
   const items = [];
-  for (const ean of eans) {
-    const link = st.links?.[`planeo|${ean}`];
-    if (link?.none) continue;
-    const ours = names.get(ean) || '';
-    try {
-      const r = link?.url ? await readPlaneo(shop, link.url, ean) : await findPlaneo(shop, ean, ours);
-      if (!r) continue;
-      if (r.err) { items.push({ ean, url: link?.url, err: r.err }); log(`Planeo: ${ours || ean}: ${r.err}`); continue; }
-      items.push({ ean, ...r });
-      log(`Planeo: ${r.name} ${r.price} Kč${r.promoCode ? ` (${r.promoPrice} with ${r.promoCode})` : ''}, ${r.avail || '?'}`);
-    } catch (e) {
-      log(`Planeo: ${e.message}`);
-      if (/refused/.test(e.message)) break;
+  const misses = readMisses();
+  const week = Date.now() - 7 * 864e5;
+  const b = await openBrowser();
+  log('Planeo: reading through a browser on this Mac');
+  try {
+    for (const ean of eans) {
+      const link = st.links?.[`planeo|${ean}`];
+      if (link?.none) continue;
+      const ours = names.get(ean) || '';
+      if (!link?.url && misses[ean] && Date.parse(misses[ean]) > week) continue;
+      try {
+        const r = link?.url ? await readPlaneo(b.get, shop, link.url, ean) : await findPlaneo(b.get, shop, ean, ours);
+        if (!r) { misses[ean] = new Date().toISOString(); continue; }
+        if (r.err) { items.push({ ean, url: link?.url, err: r.err }); log(`Planeo: ${ours || ean}: ${r.err}`); continue; }
+        items.push({ ean, ...r });
+        log(`Planeo: ${r.name} ${r.price} Kč${r.promoCode ? ` (${r.promoPrice} with ${r.promoCode})` : ''}, ${r.avail || '?'}`);
+      } catch (e) {
+        log(`Planeo: ${e.message}`);
+        if (/refused/.test(e.message)) break;
+      }
+      await sleep(900);
     }
-    await sleep(700);
-  }
+  } finally { await b.close(); try { writeFileSync(MISS_FILE, JSON.stringify(misses)); } catch { /* not important */ } }
   return items;
 }
 
@@ -211,6 +249,7 @@ async function main() {
   for (const [id, fn] of [['alza', syncAlza], ['planeo', syncPlaneo]]) {
     if (ONLY && ONLY !== id) continue;
     if (id === 'alza' && !ALZA_ON) { log('alza: off (set ALZA_MCP=1 to read Alza through alza-mcp-community)'); continue; }
+    if (id === 'planeo' && process.env.PLANEO !== '1' && ONLY !== 'planeo') { log('planeo: off, its prices come from Zboží.cz (set PLANEO=1 to read it through a browser)'); continue; }
     let items = [];
     try { items = await fn(st, eans, names); }
     catch (e) { log(`${id}: stopped: ${e.message}`); continue; }
