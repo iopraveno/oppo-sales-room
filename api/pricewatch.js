@@ -78,7 +78,7 @@ function scrub(st, at = new Date().toISOString()) {
 function publicState(st, extra = {}) {
   const { seen, ignored, used, ...rest } = st;
   const usedN = Object.fromEntries(Object.entries(used || {}).map(([k, m]) => [k, Object.keys(m || {}).length]));
-  return { ...rest, usedN, shopList: [...SHOPS, OPPO, ZBOZI].map(({ id, name, partner, domain }) => ({ id, name, partner, domain })), ...extra };
+  return { ...rest, usedN, zboziOn: ZBOZI_ON, shopList: [...SHOPS, OPPO, ZBOZI].map(({ id, name, partner, domain }) => ({ id, name, partner, domain })), ...extra };
 }
 
 function record(st, key, r, at) {
@@ -202,6 +202,9 @@ async function runDiscover(shop, { deadline, by = '' }) {
 
 // Zboží.cz: every product on the Prices tab (model + storage) once a day. Its page is the one pasted in the dashboard,
 // the one found before, or found by its page name (oppo-find-x9-pro); Zboží.cz is never searched (robots.txt).
+// Switched off: Zboží.cz does not allow taking data from its database without Seznam's written consent, and it now
+// sends the server to a Seznam login. ZBOZI_READ=1 in the Vercel settings turns it back on once there is consent.
+const ZBOZI_ON = process.env.ZBOZI_READ === '1';
 const COMP_FRESH = 20 * 3600e3;
 const NONE_RETRY = 3 * 864e5;
 const zModels = (st) => (st.models || []).filter((m) => m?.key && m.model);
@@ -220,6 +223,11 @@ function zSave(st, res, at) {
   }
 }
 async function runCompare({ deadline, force = false }) {
+  if (!ZBOZI_ON) {
+    // nothing is read; offers read earlier are dropped so no old Zboží.cz price is shown
+    const st = await mutate((s) => { if (s.zr && Object.keys(s.zr).length) s.zr = {}; delete s.comp; delete s.compx; s.shops.zbozi = { status: 'off' }; s.running = null; });
+    return { st, left: 0, done: 0 };
+  }
   const st0 = await load();
   const models = zModels(st0);
   const zr = st0.zr || {};
@@ -437,6 +445,7 @@ export async function POST(request) {
   }
 
   if (op === 'zlink') {
+    if (!ZBOZI_ON) return json({ error: 'Reading Zboží.cz is switched off: it does not allow taking its data without Seznam\'s written consent.' }, 400);
     // the Zboží.cz page of one product, pasted by hand ('' goes back to finding it by name)
     const key = String(body.key || '');
     const url = String(body.url || '').trim().replace(/#.*$/, '');
