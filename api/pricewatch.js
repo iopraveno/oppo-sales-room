@@ -239,6 +239,12 @@ async function runCompare({ deadline, force = false }) {
   const tried = (k) => Date.parse(zr[k]?.tried || 0) || 0;
   const pastedOf = (k) => (onSite(st0.zlinks?.[k]) ? st0.zlinks[k] : undefined);
   const due = (m) => force || zr[m.key]?.site !== SITE.id || pastedOf(m.key) !== zr[m.key]?.pasted || Date.now() - tried(m.key) > (zr[m.key]?.none ? NONE_RETRY : COMP_FRESH);
+  // a site that turned the server away is asked again after a week, not every day (Start over asks at once)
+  const cmp = st0.shops?.cmp;
+  if (!force && cmp?.site === SITE.id && cmp.status === 'blocked' && Date.now() - (Date.parse(cmp.checkedAt || 0) || 0) < 7 * 864e5) {
+    const st = await mutate((s) => { s.running = null; });
+    return { st, left: 0, done: 0 };
+  }
   const todo = models.filter(due).sort((a, b) => tried(a.key) - tried(b.key));
   const res = {};
   let blocked = 0;
