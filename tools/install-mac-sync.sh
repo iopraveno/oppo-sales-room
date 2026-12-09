@@ -46,7 +46,15 @@ fi
 setopt() { grep -v "^$1=" "$DIR/sync.env" > "$DIR/sync.env.tmp" || true; echo "$1=$2" >> "$DIR/sync.env.tmp"; mv "$DIR/sync.env.tmp" "$DIR/sync.env"; chmod 600 "$DIR/sync.env"; }
 cur() { grep -q "^$1=1" "$DIR/sync.env" && echo y || echo n; }
 read -r -p "Read Alza through alza-mcp-community (downloads it and a browser)? [$(cur ALZA_MCP)] " A; A="${A:-$(cur ALZA_MCP)}"
-[[ "$A" =~ ^[Yy] ]] && setopt ALZA_MCP 1 || setopt ALZA_MCP 0
+if [[ "$A" =~ ^[Yy] ]]; then
+  setopt ALZA_MCP 1
+  # alza-mcp-community is not on npm: download and build it from GitHub (also updates an older copy)
+  if [[ "$(cat "$DIR/alza-mcp-community/.commit" 2>/dev/null)" != "$(grep -o '[0-9a-f]\{40\}' "$REPO/tools/install-alza-mcp.sh" | head -1)" ]]; then
+    bash "$REPO/tools/install-alza-mcp.sh"
+  fi
+else
+  setopt ALZA_MCP 0
+fi
 read -r -p "Read Planeo through a browser on this Mac? [$(cur PLANEO)] " B; B="${B:-$(cur PLANEO)}"
 if [[ "$B" =~ ^[Yy] ]]; then
   setopt PLANEO 1

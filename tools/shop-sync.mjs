@@ -39,8 +39,11 @@ const LIMIT = +arg('--limit') || 0;
 const DRY = process.argv.includes('--dry');
 const SITE = String(process.env.SITE || '').replace(/\/$/, '');
 const ALZA_ON = process.env.ALZA_MCP === '1' || process.argv.includes('--alza');
-// the package was renamed from alza-mcp; the old name (0.5, no code prices) is the fallback
-const ALZA_CMDS = process.env.ALZA_MCP_CMD ? [process.env.ALZA_MCP_CMD.split(' ')] : [['npx', '-y', 'alza-mcp-community@latest'], ['npx', '-y', 'alza-mcp@latest']];
+// alza-mcp-community is not on npm yet (npx answers 404): tools/install-alza-mcp.sh builds it from GitHub into
+// ~/.oppo-sales-room. npx is tried in case it gets published; the old alza-mcp (0.5, no code prices) is the fallback.
+const ALZA_LOCAL = join(homedir(), '.oppo-sales-room', 'alza-mcp-community', 'dist', 'index.js');
+const ALZA_CMDS = process.env.ALZA_MCP_CMD ? [process.env.ALZA_MCP_CMD.split(' ')]
+  : [...(existsSync(ALZA_LOCAL) ? [[process.execPath, ALZA_LOCAL]] : []), ['npx', '-y', 'alza-mcp-community@latest'], ['npx', '-y', 'alza-mcp@latest']];
 // Alza's OPPO listings: get_deals reads the price you pay now from them, including "cena s kódem" prices
 const ALZA_LISTINGS = (process.env.ALZA_LISTINGS || 'https://www.alza.cz/mobily/oppo/18843445-v13431.htm https://www.alza.cz/oppo/v13431.htm').split(/\s+/).filter(Boolean);
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -167,7 +170,7 @@ async function alzaCodes(mcp, items) {
   const params = Object.keys(deals.inputSchema?.properties || {});
   log(`Alza: discount codes from get_deals of ${who} (parameters: ${params.join(', ') || 'none listed'})`);
   // the old alza-mcp (0.5) reads shelf prices only and takes a category, not a listing link
-  if (params.length && !params.includes('url')) { log(`Alza: discount codes: get_deals of ${who} takes no listing link; this version reads shelf prices only. alza-mcp-community 0.6 or newer is needed (see the lines above for why it did not start).`); return; }
+  if (params.length && !params.includes('url')) { log(`Alza: discount codes: get_deals of ${who} takes no listing link; this version reads shelf prices only. Install alza-mcp-community with: bash tools/install-alza-mcp.sh`); return; }
   const byCode = new Map(), byUrl = new Map();
   for (const it of items) { if (it.err) continue; if (it.code) byCode.set(String(it.code), it); byUrl.set(cleanUrl(it.url), it); }
   let n = 0;
