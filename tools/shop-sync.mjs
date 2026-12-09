@@ -98,12 +98,14 @@ function startMcp(cmd) {
     wait.set(i, { res: (v) => { clearTimeout(t); res(v); }, rej: (e) => { clearTimeout(t); rej(e); } });
     send({ jsonrpc: '2.0', id: i, method, params });
   });
-  return {
+  const me = {
+    info: null,
     async start() {
-      await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error(`did not start${errTail.trim() ? ': ' + errTail.trim().split('\n').slice(-2).join(' ') : ''}`); })]);
+      const r = await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error(`did not start${errTail.trim() ? ': ' + errTail.trim().split('\n').slice(-2).join(' ') : ''}`); })]);
+      me.info = r?.serverInfo || null;
       send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     },
-    async tools() { try { return (await call('tools/list', {}, 60000))?.tools || []; } catch { return []; } },
+    async tools() { try { return { tools: (await call('tools/list', {}, 60000))?.tools || [] }; } catch (e) { return { tools: [], err: e.message }; } },
     async tool(name, args) {
       const r = await call('tools/call', { name, arguments: args });
       if (r?.isError) throw new Error((r.content || []).map((c) => c.text).join(' ').slice(0, 300) || `${name} failed`);
@@ -111,6 +113,7 @@ function startMcp(cmd) {
     },
     close() { try { p.stdin.end(); p.kill(); } catch { /* already gone */ } },
   };
+  return me;
 }
 const alzaAvail = (a) => { const s = String(a || '').toLowerCase(); if (!s) return null; if (/in stock|limited/.test(s)) return 'in'; if (/preorder/.test(s)) return 'pre'; if (/out of stock|discontinued|not purchasable/.test(s)) return 'out'; return 'order'; };
 
@@ -123,6 +126,7 @@ async function syncAlza(st, eans, names) {
     try { await m.start(); mcp = m; break; } catch (e) { m.close(); log(`Alza: ${cmd.join(' ')}: ${e.message}`); }
   }
   if (!mcp) throw new Error('alza-mcp-community could not be started');
+  log(`Alza: ${mcp.info?.name || 'the Alza MCP server'} ${mcp.info?.version || ''} started`.replace(/\s+started$/, ' started'));
   const items = [];
   try {
     for (const ean of eans) {
@@ -155,9 +159,15 @@ async function syncAlza(st, eans, names) {
 // Prices with a discount code ("cena s kódem"): product details carry the shelf price only; alza-mcp-community's
 // get_deals reads the price you can pay now (priceNow) and the code (promoCode) from listing pages.
 async function alzaCodes(mcp, items) {
-  const tools = await mcp.tools();
+  const who = `${mcp.info?.name || 'the Alza MCP server'}${mcp.info?.version ? ' ' + mcp.info.version : ''}`;
+  const { tools, err } = await mcp.tools();
+  if (err) { log(`Alza: discount codes: the list of tools of ${who} could not be read: ${err}`); return; }
   const deals = tools.find((t) => t.name === 'get_deals');
-  if (!deals?.inputSchema?.properties?.url) { log('Alza: prices with a discount code need alza-mcp-community 0.6 or newer (this version reads shelf prices only).'); return; }
+  if (!deals) { log(`Alza: discount codes: ${who} has no get_deals tool (tools: ${tools.map((t) => t.name).join(', ') || 'none'}).`); return; }
+  const params = Object.keys(deals.inputSchema?.properties || {});
+  log(`Alza: discount codes from get_deals of ${who} (parameters: ${params.join(', ') || 'none listed'})`);
+  // the old alza-mcp (0.5) reads shelf prices only and takes a category, not a listing link
+  if (params.length && !params.includes('url')) { log(`Alza: discount codes: get_deals of ${who} takes no listing link; this version reads shelf prices only. alza-mcp-community 0.6 or newer is needed (see the lines above for why it did not start).`); return; }
   const byCode = new Map(), byUrl = new Map();
   for (const it of items) { if (it.err) continue; if (it.code) byCode.set(String(it.code), it); byUrl.set(cleanUrl(it.url), it); }
   let n = 0;
@@ -165,6 +175,7 @@ async function alzaCodes(mcp, items) {
     try {
       const out = await mcp.tool('get_deals', { url, limit: 50 });
       const list = out.deals || out.items || out.products || [];
+      log(`Alza: ${list.length} offers on ${url.replace(/^https:\/\/www\.alza\.cz/, '')}, ${list.filter((d) => d.promoCode).length} with a code`);
       for (const d of list) {
         const it = (d.code && byCode.get(String(d.code))) || (d.url && byUrl.get(cleanUrl(d.url)));
         const now = Number(d.priceNow);
