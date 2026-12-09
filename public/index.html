@@ -52,7 +52,7 @@
 .wsel{min-height:40px;border-radius:10px;border:1px solid var(--line-2);background:#0e1311;color:var(--fg);padding:0 10px;font:inherit;font-size:14px;font-weight:600;max-width:230px}
 .wsel.cmp{font-weight:500;color:var(--fg-2);max-width:250px}
 .wsel:focus{outline:none;border-color:rgba(52,232,158,.6);box-shadow:0 0 0 4px rgba(52,232,158,.12)}
-.fchip.all.on{background:var(--panel-2);border-color:var(--line-2);color:var(--fg)}
+.fchip.all.on{font-weight:600}
 .btn.ghost{background:none}
 .fsum{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .fsum b{color:var(--fg);font-weight:600}
@@ -111,6 +111,8 @@
 .pwt td.c .d,.pwa .d{display:block;font-size:11.5px;font-weight:600}
 .pwa .d{display:inline}
 .d.lo{color:#ffb38a}.d.hi{color:#8cc4ff}.d.eq{color:var(--muted);font-weight:400}
+.pwt td.c .st.code,.pwa .code,.pwv .code{color:#e9c46a}
+.pwa b.dok{color:#5fd39a}.pwa b.dno{color:#ff9b9b}
 .pwt td.c .st{display:block;font-size:11px;color:#ffb3b3}.pwt td.c .st.muted{color:var(--muted)}
 .pwt td.c.stale{opacity:.55}
 .pwt td.c .add{display:inline-block;width:22px;text-align:center;border-radius:6px;opacity:.5}
@@ -362,7 +364,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
       </div>
       <div class="tw" id="pwTable"></div>
     </div>
-    <div class="card" id="pwCandBox" style="margin-top:16px" hidden><div class="card-head"><div><h3>Pages to pair</h3><p class="sub">OPPO product pages found on the shops that didn't match one of our products by EAN. Pair each with the right product once, or mark it as not ours.</p></div></div><div class="tbl-wrap" id="pwCand"></div></div>
+    <div class="card" id="pwCandBox" style="margin-top:16px" hidden><div class="card-head"><div><h3>Pages to pair</h3><p class="sub">OPPO product pages found on the shops that didn't match one of our products. Pair each with the right product once, track it as a new product, or mark it as not ours.</p></div></div><div class="tbl-wrap" id="pwCand"></div></div>
   </section>
 
   <!-- ============ DATA & UPLOADS ============ -->
