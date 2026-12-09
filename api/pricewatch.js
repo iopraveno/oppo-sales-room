@@ -6,7 +6,9 @@
 //   POST /api/pricewatch {op:'links', items}    -> add links paired in the dashboard
 //   POST /api/pricewatch {op:'dismiss', shop, url}  -> forget a found page that isn't ours
 //   POST /api/pricewatch {op:'eol', key, on}    -> mark a model family ('family:reno15') or a product as end of life
-//   POST /api/pricewatch {op:'products', items, watch, hash}  -> the EANs we sell (pages are paired by EAN) and the ones to watch
+//   POST /api/pricewatch {op:'products', items, watch, models, hash}  -> the EANs we sell (pages are paired by EAN), the ones to
+//        watch, and the products on the Prices tab (model + storage) to look up on Zboží.cz
+//   POST /api/pricewatch {op:'zlink', key, url}  -> the Zboží.cz page of one product, pasted by hand
 //   POST /api/pricewatch {op:'reset', shop | 'all'}  -> start a shop (or every shop) over: forget its links, prices and searches
 // Used, refurbished and unpacked goods (Mobil Pohotovost's …-b-pouzity-…, …-zanovni-…) are never compared: such pages
 // are unpaired as soon as they are recognised and remembered, so they are not found or paired again.
@@ -16,7 +18,7 @@
 //   GET  with "Authorization: Bearer <CRON_SECRET>" -> the daily run (Vercel cron)
 import { storeReady, readBytes, writeBytes } from '../lib/runrates-store.js';
 import { refresh as refreshStore, readSaved as readStore, seed as storeSeed } from '../lib/oppo-prices-store.js';
-import { SHOPS, OPPO, ZBOZI, shopById, ownsUrl, discoverShop, checkPages, zboziFind, zboziPage, pool, usedReason } from '../lib/pricewatch.js';
+import { SHOPS, OPPO, ZBOZI, shopById, ownsUrl, discoverShop, checkPages, zboziProduct, pool, usedReason } from '../lib/pricewatch.js';
 import { isCron } from './prices.js';
 import { safeEqual } from '../lib/auth.js';
 
@@ -27,7 +29,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
 
-const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], productsHash: '', comp: {}, compx: {}, compAt: null, eol: ['family:reno15'], seen: {}, ignored: {}, used: {}, rot: 0, running: null });
+const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], models: [], productsHash: '', zr: {}, zlinks: {}, compAt: null, eol: ['family:reno15'], seen: {}, ignored: {}, used: {}, rot: 0, running: null });
 async function load() {
   const b = await readBytes(FILE);
   if (!b) return blank();
@@ -198,69 +200,57 @@ async function runDiscover(shop, { deadline, by = '' }) {
   });
 }
 
-// Zboží.cz: every watched EAN once a day (search once, then its product page), then one page per storage
-// version of the same model that we don't sell (e.g. 256 GB when we sell 512 GB).
+// Zboží.cz: every product on the Prices tab (model + storage) once a day. Its page is the one pasted in the dashboard,
+// the one found before, or found by its page name (oppo-find-x9-pro); Zboží.cz is never searched (robots.txt).
 const COMP_FRESH = 20 * 3600e3;
 const NONE_RETRY = 3 * 864e5;
-const slugOf = (u) => { try { return new URL(u).pathname; } catch { return ''; } };
+const zModels = (st) => (st.models || []).filter((m) => m?.key && m.model);
+async function zRead(st0, m) {
+  const pasted = st0.zlinks?.[m.key] || null;
+  const prev = st0.zr?.[m.key];
+  return { ...(await zboziProduct({ model: m.model, rom: m.rom || null, type: m.type, url: pasted, known: !pasted && prev?.url && !prev.none ? prev.url : null })), pasted: pasted || undefined };
+}
+function zSave(st, res, at) {
+  st.zr = st.zr || {};
+  for (const [k, r] of Object.entries(res)) {
+    const cur = st.zr[k];
+    st.zr[k] = r.err && cur?.offers?.length && !r.gone ? { ...cur, err: r.err, tried: at } : { ...r, at: r.err ? cur?.at : at, tried: at };
+    // price history of the shops' offers on Zboží.cz, so Alza gets a history too
+    for (const o of r.offers || []) if (o.shop) pushHist(st, `z|${o.shop}|${k}`, o.price, o.avail, at.slice(0, 10));
+  }
+}
 async function runCompare({ deadline, force = false }) {
   const st0 = await load();
-  const ids = [...new Set((st0.watch?.length ? st0.watch : (st0.products || []).map((p) => p.ean)).filter((e) => /^\d{8,14}$/.test(e)))];
-  const tried = (e) => Date.parse(st0.comp?.[e]?.tried || 0) || 0;
-  const due = (e) => force || Date.now() - tried(e) > (st0.comp?.[e]?.none ? NONE_RETRY : COMP_FRESH);
-  const todo = ids.filter(due).sort((a, b) => tried(a) - tried(b));
+  const models = zModels(st0);
+  const zr = st0.zr || {};
+  const tried = (k) => Date.parse(zr[k]?.tried || 0) || 0;
+  const due = (m) => force || (st0.zlinks?.[m.key] || undefined) !== zr[m.key]?.pasted || Date.now() - tried(m.key) > (zr[m.key]?.none ? NONE_RETRY : COMP_FRESH);
+  const todo = models.filter(due).sort((a, b) => tried(a.key) - tried(b.key));
   const res = {};
   let blocked = 0;
-  await pool(todo, 3, async (ean) => {
+  await pool(todo, 3, async (m) => {
     if (blocked >= 2) return;
-    const prev = st0.comp?.[ean];
-    let url = prev?.url && !prev.gone ? prev.url : null;
-    if (!url) {
-      const f = await zboziFind(ean);
-      if (f.blocked) { blocked++; res[ean] = { err: f.err, blocked: true }; return; }
-      if (f.err || f.none) { res[ean] = f.none ? { none: true } : { err: f.err }; return; }
-      url = f.url;
-    }
-    const p = await zboziPage(url);
-    if (p.blocked) blocked++;
-    res[ean] = p.err ? { err: p.err, gone: p.gone || undefined, url: p.gone ? undefined : url } : p;
-  }, deadline - 6000);
-  // storage versions we don't sell: one page per model and storage, the version with the most offers
-  const merged = { ...(st0.comp || {}), ...res };
-  const ours = new Map();
-  for (const c of Object.values(merged)) { if (!c?.url || !c.variants) continue; const sel = c.variants.find((v) => v.url === c.url) || c.variants.find((v) => v.selected); const k = slugOf(c.url); if (!ours.has(k)) ours.set(k, new Set()); if (sel?.rom) ours.get(k).add(sel.rom); }
-  const want = new Map();
-  for (const c of Object.values(merged)) {
-    if (!c?.variants) continue;
-    const k = slugOf(c.url);
-    for (const v of c.variants) { if (!v.rom || ours.get(k)?.has(v.rom)) continue; const key = `${k}|${v.rom}`; const cur = want.get(key); if (!cur || v.offers > cur.offers) want.set(key, v); }
-  }
-  const resx = {};
-  const xdue = [...want].filter(([key]) => force || Date.now() - (Date.parse(st0.compx?.[key]?.tried || 0) || 0) > COMP_FRESH);
-  await pool(xdue, 3, async ([key, v]) => {
-    if (blocked >= 2 || Date.now() > deadline - 3000) return;
-    const p = await zboziPage(v.url);
-    resx[key] = p.err ? { err: p.err, url: v.url, rom: v.rom } : { ...p, rom: v.rom, variant: v.name };
-  }, deadline - 2000);
+    const r = await zRead(st0, m);
+    if (r.blocked || /consent/.test(r.err || '')) blocked++;
+    res[m.key] = r;
+  }, deadline - 4000);
   const at = new Date().toISOString();
   return mutate((st) => {
-    st.comp = st.comp || {}; st.compx = st.compx || {};
-    for (const [e, r] of Object.entries(res)) st.comp[e] = r.err && st.comp[e]?.offers && !r.gone ? { ...st.comp[e], err: r.err, tried: at } : { ...r, at: r.err ? st.comp[e]?.at : at, tried: at };
-    for (const [k, r] of Object.entries(resx)) st.compx[k] = r.err && st.compx[k]?.offers ? { ...st.compx[k], err: r.err, tried: at } : { ...r, at: r.err ? st.compx[k]?.at : at, tried: at };
-    // price history of the shops' offers on Zboží.cz, so Alza gets a history too
-    for (const [src, r] of [...Object.entries(res), ...Object.entries(resx)]) for (const o of r.offers || []) if (o.shop) pushHist(st, `z|${o.shop}|${src}`, o.price, o.avail, at.slice(0, 10));
-    for (const k of Object.keys(st.compx)) if (!want.has(k) && Date.now() - (Date.parse(st.compx[k].tried || 0) || 0) > 7 * 864e5) delete st.compx[k];
-    const okN = Object.values(res).filter((r) => r.offers).length;
+    zSave(st, res, at);
+    const keys = new Set(models.map((m) => m.key));
+    for (const k of Object.keys(st.zr)) if (!keys.has(k) && Date.now() - (Date.parse(st.zr[k].tried || 0) || 0) > 7 * 864e5) delete st.zr[k];
+    delete st.comp; delete st.compx; // the old results by EAN (from the search)
+    const okN = Object.values(res).filter((r) => r.offers?.length).length;
     // why nothing came back, for the shop card
     const errs = {};
     for (const r of Object.values(res)) if (r.err) errs[r.err] = (errs[r.err] || 0) + 1;
     const topErr = Object.entries(errs).sort((x, y) => y[1] - x[1])[0];
     const noneN = Object.values(res).filter((r) => r.none).length;
-    st.shops.zbozi = { ...(st.shops.zbozi || {}), status: blocked >= 2 ? 'blocked' : okN || !todo.length ? 'ok' : (st.shops.zbozi?.status || 'new'), checkedAt: todo.length ? at : st.shops.zbozi?.checkedAt, found: Object.values(st.comp).filter((c) => c.offers).length,
+    st.shops.zbozi = { ...(st.shops.zbozi || {}), status: blocked >= 2 ? 'blocked' : okN || !todo.length ? 'ok' : (st.shops.zbozi?.status || 'new'), checkedAt: todo.length ? at : st.shops.zbozi?.checkedAt, found: Object.values(st.zr).filter((c) => c.offers?.length).length,
       ...(todo.length ? { lastErr: topErr ? `${topErr[0]} (${topErr[1]}×)` : undefined, lastNone: noneN || undefined, lastOk: okN } : {}) };
     if (todo.length) st.compAt = at;
     st.running = null;
-    return { st, left: todo.filter((e) => !res[e]).length + xdue.filter(([k]) => !resx[k]).length, done: Object.keys(res).length + Object.keys(resx).length };
+    return { st, left: todo.filter((m) => !res[m.key]).length, done: Object.keys(res).length };
   });
 }
 
@@ -440,10 +430,28 @@ export async function POST(request) {
         const prev = s.shops[id] || {};
         s.shops[id] = { via: prev.via, syncAt: prev.syncAt, syncN: prev.syncN, syncAgent: prev.syncAgent, resetAt: at, resetBy: by || undefined };
       }
-      if (all) { s.comp = {}; s.compx = {}; s.compAt = null; s.shops.zbozi = {}; for (const k of Object.keys(s.history)) if (k.startsWith('z|')) delete s.history[k]; }
+      if (all) { s.zr = {}; delete s.comp; delete s.compx; s.compAt = null; s.shops.zbozi = {}; for (const k of Object.keys(s.history)) if (k.startsWith('z|')) delete s.history[k]; }
       s.running = null;
     }); } catch (e) { await unlock(); return json({ error: String(e.message || e) }, 500); }
     return json(publicState(st, { reset: ids, removed: gone }));
+  }
+
+  if (op === 'zlink') {
+    // the Zboží.cz page of one product, pasted by hand ('' goes back to finding it by name)
+    const key = String(body.key || '');
+    const url = String(body.url || '').trim().replace(/#.*$/, '');
+    if (!key || key.length > 160) return json({ error: 'Bad request.' }, 400);
+    let clean = '';
+    try { const u = new URL(url); const v = u.searchParams.get('varianta'); clean = `${u.origin}${u.pathname.replace(/\/?$/, '/')}${v ? `?varianta=${v}` : ''}`; } catch { clean = ''; }
+    // product pages only (zbozi.cz/vyrobek/<name>/, optionally ?varianta=…); the tracking parameters are dropped
+    if (url && (!clean || !ownsUrl(ZBOZI, url) || !/^https?:\/\/[^/]+(?:\/zbozi)?\/vyrobek\/[a-z0-9-]+\/(?:\?varianta=[a-z0-9-]+)?$/i.test(clean))) return json({ error: 'Paste the link to a product page on zbozi.cz (zbozi.cz/vyrobek/…).' }, 400);
+    const st0 = await mutate((s) => { s.zlinks = s.zlinks || {}; if (clean) s.zlinks[key] = clean; else delete s.zlinks[key]; });
+    const m = zModels(st0).find((x) => x.key === key);
+    if (!m) return json(publicState(st0));
+    const r = await zRead(st0, m);
+    const at = new Date().toISOString();
+    const st = await mutate((s) => { zSave(s, { [key]: r }, at); });
+    return json(publicState(st, { result: st.zr[key] }));
   }
 
   if (op === 'eol') {
@@ -468,7 +476,10 @@ export async function POST(request) {
     const items = (Array.isArray(body.items) ? body.items : []).filter((p) => EAN_RE.test(String(p?.ean || ''))).slice(0, 1000)
       .map((p) => ({ ean: String(p.ean), name: String(p.name || '').slice(0, 120) }));
     const watch = (Array.isArray(body.watch) ? body.watch : []).map(String).filter((e) => EAN_RE.test(e)).slice(0, 400);
-    const st = await mutate((s) => { s.products = items; s.watch = watch; s.productsHash = String(body.hash || '').slice(0, 64); });
+    // the products on the Prices tab (model name and storage), looked up on Zboží.cz
+    const models = (Array.isArray(body.models) ? body.models : []).filter((m) => m && typeof m.key === 'string' && m.key.length <= 160 && typeof m.model === 'string').slice(0, 300)
+      .map((m) => ({ key: m.key, model: m.model.slice(0, 100), rom: Number.isFinite(+m.rom) && +m.rom > 0 ? +m.rom : null, type: String(m.type || '').slice(0, 12) }));
+    const st = await mutate((s) => { s.products = items; s.watch = watch; if (Array.isArray(body.models)) s.models = models; s.productsHash = String(body.hash || '').slice(0, 64); });
     return json(publicState(st));
   }
 

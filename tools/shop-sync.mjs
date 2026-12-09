@@ -24,7 +24,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
-import { shopById, shopHome, ownsUrl, readOffer, readPromo, pageText, hrefs, looksBlocked, romOfName, usedReason } from '../lib/pricewatch.js';
+import { shopById, shopHome, ownsUrl, readOffer, readPromo, pageText, hrefs, looksBlocked, sameModel, usedReason } from '../lib/pricewatch.js';
 
 const ENV_FILE = join(homedir(), '.oppo-sales-room', 'sync.env');
 if (existsSync(ENV_FILE)) {
@@ -39,8 +39,10 @@ const LIMIT = +arg('--limit') || 0;
 const DRY = process.argv.includes('--dry');
 const SITE = String(process.env.SITE || '').replace(/\/$/, '');
 const ALZA_ON = process.env.ALZA_MCP === '1' || process.argv.includes('--alza');
-// the package was renamed from alza-mcp; the old name is the fallback
-const ALZA_CMDS = process.env.ALZA_MCP_CMD ? [process.env.ALZA_MCP_CMD.split(' ')] : [['npx', '-y', 'alza-mcp-community@0.6'], ['npx', '-y', 'alza-mcp@latest']];
+// the package was renamed from alza-mcp; the old name (0.5, no code prices) is the fallback
+const ALZA_CMDS = process.env.ALZA_MCP_CMD ? [process.env.ALZA_MCP_CMD.split(' ')] : [['npx', '-y', 'alza-mcp-community@latest'], ['npx', '-y', 'alza-mcp@latest']];
+// Alza's OPPO listings: get_deals reads the price you pay now from them, including "cena s kódem" prices
+const ALZA_LISTINGS = (process.env.ALZA_LISTINGS || 'https://www.alza.cz/mobily/oppo/18843445-v13431.htm https://www.alza.cz/oppo/v13431.htm').split(/\s+/).filter(Boolean);
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -63,18 +65,8 @@ async function api(cookie, body) {
 }
 
 /* ---------- matching ---------- */
-// The shop's product must be the same model and storage as ours (a search by EAN can return a near miss).
-const norm = (s) => String(s || '').toLowerCase().replace(/\b(reno|pad|watch|band|buds|enco|air)\s+(\d+)(?!\s*(?:gb|tb|mm|w)\b)/g, '$1$2');
-const modelToks = (n) => norm(n).split(/[^a-z0-9]+/).filter((t) => /\d/.test(t) && /[a-z]/.test(t) && !/^\d+(gb|tb|g|mah|w|mm|hz|m|a)$/.test(t) && !/^[45]g$/.test(t) && !/^cph\d+$/.test(t));
-const VARIANT = /\b(pro|ultra|max|plus|lite|mini|neo|fe)\b/g;
-export function sameModel(ours, theirs) {
-  const a = modelToks(ours), b = new Set(modelToks(theirs));
-  if (a.length && !a.every((t) => b.has(t))) return false;
-  const va = [...new Set(norm(ours).match(VARIANT) || [])].sort().join(), vb = [...new Set(norm(theirs).match(VARIANT) || [])].sort().join();
-  if (va !== vb) return false;
-  const ra = romOfName(ours), rb = romOfName(theirs);
-  return !ra || !rb || ra === rb;
-}
+// sameModel (lib/pricewatch.js): the shop's product must be the same model and storage as ours.
+export { sameModel };
 const cleanUrl = (u) => { try { const x = new URL(u); x.search = ''; x.hash = ''; return x.href; } catch { return u; } };
 
 /* ---------- Alza through alza-mcp-community ---------- */
@@ -111,6 +103,7 @@ function startMcp(cmd) {
       await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error(`did not start${errTail.trim() ? ': ' + errTail.trim().split('\n').slice(-2).join(' ') : ''}`); })]);
       send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     },
+    async tools() { try { return (await call('tools/list', {}, 60000))?.tools || []; } catch { return []; } },
     async tool(name, args) {
       const r = await call('tools/call', { name, arguments: args });
       if (r?.isError) throw new Error((r.content || []).map((c) => c.text).join(' ').slice(0, 300) || `${name} failed`);
@@ -155,8 +148,33 @@ async function syncAlza(st, eans, names) {
         if (/cloudflare|challenge/i.test(e.message)) { log('Alza: Cloudflare stopped the browser; trying again tomorrow.'); break; }
       }
     }
+    await alzaCodes(mcp, items);
   } finally { mcp.close(); }
   return items;
+}
+// Prices with a discount code ("cena s kódem"): product details carry the shelf price only; alza-mcp-community's
+// get_deals reads the price you can pay now (priceNow) and the code (promoCode) from listing pages.
+async function alzaCodes(mcp, items) {
+  const tools = await mcp.tools();
+  const deals = tools.find((t) => t.name === 'get_deals');
+  if (!deals?.inputSchema?.properties?.url) { log('Alza: prices with a discount code need alza-mcp-community 0.6 or newer (this version reads shelf prices only).'); return; }
+  const byCode = new Map(), byUrl = new Map();
+  for (const it of items) { if (it.err) continue; if (it.code) byCode.set(String(it.code), it); byUrl.set(cleanUrl(it.url), it); }
+  let n = 0;
+  for (const url of ALZA_LISTINGS) {
+    try {
+      const out = await mcp.tool('get_deals', { url, limit: 50 });
+      const list = out.deals || out.items || out.products || [];
+      for (const d of list) {
+        const it = (d.code && byCode.get(String(d.code))) || (d.url && byUrl.get(cleanUrl(d.url)));
+        const now = Number(d.priceNow);
+        if (!it || !d.promoCode || !Number.isFinite(now) || now >= it.price || (it.promoPrice && it.promoPrice <= now)) continue;
+        it.promoPrice = now; it.promoCode = String(d.promoCode); n++;
+        log(`Alza: ${it.name} ${now} Kč with code ${d.promoCode}`);
+      }
+    } catch (e) { log(`Alza: discount codes from ${url}: ${e.message}`); }
+  }
+  if (!n) log('Alza: no discount-code prices on the OPPO listings today.');
 }
 
 /* ---------- Planeo: product pages in a browser ---------- */
