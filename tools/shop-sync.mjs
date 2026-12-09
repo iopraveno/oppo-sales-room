@@ -24,7 +24,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
-import { shopById, shopHome, ownsUrl, readOffer, readPromo, pageText, hrefs, looksBlocked, romOfName } from '../lib/pricewatch.js';
+import { shopById, shopHome, ownsUrl, readOffer, readPromo, pageText, hrefs, looksBlocked, romOfName, usedReason } from '../lib/pricewatch.js';
 
 const ENV_FILE = join(homedir(), '.oppo-sales-room', 'sync.env');
 if (existsSync(ENV_FILE)) {
@@ -141,7 +141,8 @@ async function syncAlza(st, eans, names) {
         if (link?.code) p = (await mcp.tool('get_product', { code: link.code })).product || null;
         if (!p) {
           const list = (await mcp.tool('search_products', { query: ean, limit: 5 })).products || [];
-          p = list.find((x) => !x.condition && /oppo/i.test(x.name) && sameModel(ours, x.name)) || null;
+          // new goods only: Alza also lists unpacked and used pieces under the same model
+          p = list.find((x) => !x.condition && !usedReason({ name: x.name, url: x.url }) && /oppo/i.test(x.name) && sameModel(ours, x.name)) || null;
         }
         if (!p || p.price == null) { log(`Alza: ${ours || ean} not found`); continue; }
         const url = cleanUrl(p.url);
@@ -187,6 +188,7 @@ async function readPlaneo(get, shop, url, ean) {
   if (looksBlocked(r)) throw new Error(`Planeo refused the page (HTTP ${r.status})`);
   if (!r.ok) return { err: r.err || `HTTP ${r.status}` };
   const o = readOffer(r.text, r.url, ean);
+  if (o?.used) return { err: `not a new product: ${o.used}`, used: o.used };
   if (!o || o.price == null) return { err: 'no price on the page' };
   const promo = readPromo(pageText(r.text), o.price);
   return { url: cleanUrl(r.url), name: o.name, ean: o.ean, price: o.price, promoPrice: promo?.promoPrice ?? undefined, promoCode: promo?.promoCode, avail: o.avail };
@@ -196,7 +198,7 @@ async function findPlaneo(get, shop, ean, ours) {
     const s = await get(`${shopHome(shop)}/vyhledavani$a1013-search?query=${encodeURIComponent(q)}`);
     if (looksBlocked(s)) throw new Error(`Planeo refused the search (HTTP ${s.status})`);
     if (!s.ok) continue;
-    const links = hrefs(s.text, s.url, shop).filter((u) => /oppo/i.test(u) && !/vyhledavani|\/kosik|\/prihlaseni|#/.test(u)).slice(0, 4);
+    const links = hrefs(s.text, s.url, shop).filter((u) => /oppo/i.test(u) && !/vyhledavani|\/kosik|\/prihlaseni|#/.test(u) && !usedReason({ url: u })).slice(0, 4);
     for (const u of links) {
       const r = await readPlaneo(get, shop, u, ean);
       if (r.ean === ean) return r;
@@ -224,6 +226,7 @@ async function syncPlaneo(st, eans, names) {
       try {
         const r = link?.url ? await readPlaneo(b.get, shop, link.url, ean) : await findPlaneo(b.get, shop, ean, ours);
         if (!r) { misses[ean] = new Date().toISOString(); continue; }
+        if (r.used) { items.push({ ean, url: link?.url, used: r.used }); log(`Planeo: ${ours || ean}: ${r.err}, unpaired`); continue; }
         if (r.err) { items.push({ ean, url: link?.url, err: r.err }); log(`Planeo: ${ours || ean}: ${r.err}`); continue; }
         items.push({ ean, ...r });
         log(`Planeo: ${r.name} ${r.price} Kč${r.promoCode ? ` (${r.promoPrice} with ${r.promoCode})` : ''}, ${r.avail || '?'}`);
