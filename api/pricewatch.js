@@ -7,11 +7,14 @@
 //   POST /api/pricewatch {op:'dismiss', shop, url}  -> forget a found page that isn't ours
 //   POST /api/pricewatch {op:'products', items, watch, hash}  -> the EANs we sell (pages are paired by EAN) and the ones to watch
 // Shops that can't be read directly (Alza) and products without a link get their offer from Zboží.cz.
+//   POST /api/pricewatch {op:'ingest', shop, items}  -> prices read on someone's computer (tools/shop-sync.mjs: Alza via
+//        alza-mcp-community, Planeo by plain reading); needs the upload password like publishing data
 //   GET  with "Authorization: Bearer <CRON_SECRET>" -> the daily run (Vercel cron)
 import { storeReady, readBytes, writeBytes } from '../lib/runrates-store.js';
 import { refresh as refreshStore, readSaved as readStore, seed as storeSeed } from '../lib/oppo-prices-store.js';
 import { SHOPS, OPPO, ZBOZI, shopById, ownsUrl, discoverShop, checkPages, zboziFind, zboziPage, pool } from '../lib/pricewatch.js';
 import { isCron } from './prices.js';
+import { safeEqual } from '../lib/auth.js';
 
 const FILE = 'runrates/pricewatch.json';
 const BUDGET_MS = 50000; // the function may run 60 s (vercel.json)
@@ -64,12 +67,15 @@ async function storeList(doRefresh, by) {
   return (await readStore()) || await storeSeed();
 }
 
+// shops read from a computer (shop-sync) are skipped while that keeps running: the server is turned away there
+const SYNC_FRESH = 3 * 864e5;
+const synced = (st, shop) => st.shops?.[shop]?.via === 'sync' && Date.now() - (Date.parse(st.shops[shop].syncAt || 0) || 0) < SYNC_FRESH;
 function linkList(st, only) {
   const out = [];
   for (const [key, l] of Object.entries(st.links)) {
     if (!l?.url || l.none || (only && !only.has(key))) continue;
     const [shop, ean] = key.split('|');
-    if (!shopById(shop) || shop === 'oppo') continue;
+    if (!shopById(shop) || shop === 'oppo' || (!only && synced(st, shop))) continue;
     out.push({ key, shop, ean, url: l.url });
   }
   const t = (k) => Date.parse(st.latest[k]?.tried || 0) || 0;
@@ -308,6 +314,36 @@ export async function POST(request) {
     if (!keys.size) return json(publicState(await load(), { added: 0 }));
     const r = await runCheck({ deadline, only: keys, refresh: false });
     return json(publicState(r.st, { added: keys.size }));
+  }
+
+  if (op === 'ingest') {
+    if (process.env.UPLOAD_PASSWORD && !safeEqual(request.headers.get('x-upload-key') || '', process.env.UPLOAD_PASSWORD)) return json({ error: 'The upload password is wrong.' }, 403);
+    const shop = shopById(String(body.shop || ''));
+    if (!shop || shop.id === 'oppo' || shop.id === 'zbozi') return json({ error: 'Unknown shop.' }, 400);
+    const items = (Array.isArray(body.items) ? body.items : []).slice(0, 600);
+    const at = new Date().toISOString();
+    const n = (v) => { const x = Number(v); return Number.isFinite(x) && x >= 20 && x < 500000 ? Math.round(x * 100) / 100 : null; };
+    let saved = 0;
+    const st = await mutate((s) => {
+      for (const it of items) {
+        const ean = String(it?.ean || '');
+        const url = String(it?.url || '').trim();
+        if (!ID_RE.test(ean) || (url && !ownsUrl(shop, url))) continue;
+        const key = `${shop.id}|${ean}`;
+        const cur = s.links[key];
+        if (cur?.none) continue;
+        if (!cur || (cur.src !== 'manual' && url && cur.url !== url)) { if (!url) continue; s.links[key] = { url, src: 'sync', at, code: it.code ? String(it.code).slice(0, 40) : undefined }; }
+        else if (it.code && !cur.code) cur.code = String(it.code).slice(0, 40);
+        if (it.err) { record(s, key, { err: String(it.err).slice(0, 160) }, at); continue; }
+        const price = n(it.price);
+        if (price == null) continue;
+        const promo = n(it.promoPrice);
+        record(s, key, { price, promoPrice: promo != null && promo < price ? promo : undefined, promoCode: it.promoCode ? String(it.promoCode).slice(0, 24) : undefined, avail: ['in', 'out', 'order', 'pre'].includes(it.avail) ? it.avail : null, name: String(it.name || '').slice(0, 140) || undefined }, at);
+        saved++;
+      }
+      s.shops[shop.id] = { ...(s.shops[shop.id] || {}), via: 'sync', syncAt: at, syncN: saved, syncAgent: String(body.agent || '').slice(0, 80) || undefined };
+    });
+    return json(publicState(st, { saved }));
   }
 
   if (op === 'dismiss') {

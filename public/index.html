@@ -100,6 +100,16 @@
 .more{margin-top:12px}
 .sw2{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:0}
 
+/* runrate period */
+.avg-tag{font-size:10.5px;font-weight:700;letter-spacing:.08em;color:#06150f;background:var(--accent);border-radius:6px;padding:2px 6px;margin-right:2px}
+.big-label{align-items:center;flex-wrap:wrap}.big-label .big-wk{margin-left:auto;font-weight:600;color:var(--fg)}
+.rrctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 2px;font-size:12.5px;color:var(--fg-2)}
+.rrctl .seg.sm button{min-width:30px;padding:0 8px}.rrctl .sel{min-height:28px;font-size:12.5px;padding:0 8px}
+.rrbars{display:flex;gap:6px;align-items:flex-end;margin:12px 0 4px;overflow-x:auto;padding-bottom:2px}
+.rrb{display:grid;justify-items:center;gap:2px;min-width:34px;font-size:10.5px;color:var(--muted)}
+.rrb i{display:block;width:16px;border-radius:4px 4px 0 0;background:rgba(52,232,158,.55)}
+.rrb b{font-size:11.5px;color:var(--fg-2);font-variant-numeric:tabular-nums}
+.rrb.avg{border-left:1px dashed var(--line-2);padding-left:6px}.rrb.avg i{background:var(--accent)}.rrb.avg b{color:var(--fg)}
 /* price checker */
 .pwshops{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:10px;margin-bottom:16px}
 @media(max-width:760px){.pwshops{grid-template-columns:1fr 1fr;gap:8px}.pws{padding:9px 10px}}
@@ -240,9 +250,11 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
         <p class="lede" id="lede">&nbsp;</p>
       </div>
       <div class="hero-big">
-        <div class="big-label"><span>Runrate: average sell-out per week</span><span id="bigWk"></span></div>
+        <div class="big-label"><span class="avg-tag">AVERAGE</span><span>Runrate: sell-out per week</span><span id="bigWk" class="big-wk"></span></div>
+        <div class="rrctl"><span>Period</span><div class="seg sm" id="rrSeg"></div><span>weeks, or from</span><select class="sel" id="rrFrom" title="First week of the period"></select><span>to <b id="rrTo"></b></span></div>
         <div class="big-num"><span id="bigNum">0</span><small>units / week</small></div>
         <div class="big-sub" id="bigSub">&nbsp;</div>
+        <div class="rrbars" id="rrBars"></div>
         <div class="spark chart"><div class="ch" id="chSpark"></div></div>
       </div>
     </div>
@@ -266,7 +278,7 @@ details.box summary{cursor:pointer;font-weight:600;font-size:15px}
         <dt>Sell-out</dt><dd>Units sold to consumers by retail, operators and the e-shop.</dd>
         <dt>Sell-through</dt><dd>Units the distributors IRD and Setos moved to resellers. It is not added to sell-out, so nothing is counted twice.</dd>
         <dt>Channel stock</dt><dd>Units the partners had in stock at the end of the week. iSpace doesn't report stock.</dd>
-        <dt>Runrate</dt><dd>Average weekly sell-out over the last four weeks up to the chosen week.</dd>
+        <dt>Runrate</dt><dd>Average weekly sell-out over a period that ends with the chosen week: 4 weeks unless you pick another length (or a first week) in the runrate box. Days of stock and the Runrates tab use the same period.</dd>
         <dt>Days of stock</dt><dd>Channel stock ÷ runrate × 7. Low means a reorder is due, high means stock is sitting.</dd>
         <dt>RRP and value</dt><dd>Official price from oppo.com (or the promotion plan for bigger storage versions); value = units × RRP, CZK incl. VAT.</dd>
         <dt>Filters</dt><dd>Partners, categories, series and the search apply to every tab. Nothing selected means everything. Reset filters clears them; Copy link shares exactly this view.</dd>
