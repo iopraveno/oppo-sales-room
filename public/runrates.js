@@ -63,7 +63,7 @@ const STAT={crit:'#ff6b6b',good:'#34e89e',ser:'#ffa26b'};
 /* ================= state ================= */
 const DEF_SET={isp:'FAST, NetComp, Alza, Jswin',mp:'PROMO, zánovní, použitý, rozbal, bazar',hura:'BAZ, ROZ',dom:'oppo-aed1.cz, oppo.com',low:14,high:60};
 const S={base:null,meta:null,draft:null,files:[],products:new Map(),facts:new Map(),orders:[],promos:[],ird:[],unm:[],excl:[],newModels:[],src:[],changes:[],
- aliases:{},set:{...DEF_SET},mappers:{},mpMap:{},f:{partners:new Set(),cats:new Set(),series:'',from:null,to:null,q:'',cmp:'prev',range:12},tab:'overview',weeks:[],rr:{g:'model',s:'all'},batchWeek:null,manual:[]};
+ aliases:{},set:{...DEF_SET},mappers:{},mpMap:{},f:{partners:new Set(),cats:new Set(),series:'',from:null,to:null,q:'',cmp:'prev',range:12,rrw:load('rrw',4)},tab:'overview',weeks:[],rr:{g:'model',s:'all'},batchWeek:null,manual:[]};
 const draft=()=>S.draft||(S.draft={files:[],master:null,manual:[],aliases:{},mappers:{},settings:null});
 const hasDraft=()=>!!S.draft&&(S.draft.files.length||S.draft.master||S.draft.manual.length||Object.keys(S.draft.aliases).length||Object.keys(S.draft.mappers).length||S.draft.settings);
 S.man={p:'Orange',w:null,extra:{}};S.cmpv={g:'model',s:'all'};S.ms={w:4,g:'model'};S.prices={items:[],changes:[],fetchedAt:null};S.rrp=new Map();S.priceRows=[];
@@ -480,18 +480,22 @@ function eligible(){
 function each(fn){for(const f of S.facts.values())if(E.pset.has(f.p)&&E.eset.has(f.ean))fn(f)}
 function weekly(field,keyFn){const m=new Map();each(f=>{const v=f[field];if(!v)return;const k=keyFn(f);let o=m.get(k);if(!o){o={};m.set(k,o)}o[f.w]=(o[f.w]||0)+v});return m}
 function totals(w){const t={so:0,st:0,si:0,invD:0,invR:0,rev:0,ord:0,rep:new Set()};each(f=>{if(f.w!==w)return;const k=PBY[f.p].kind;if(k!=='dist')t.so+=f.so||0;t.st+=f.st||0;if(k==='dist')t.si+=f.si||0;if(k==='dist')t.invD+=f.inv||0;else t.invR+=f.inv||0;if(f.p==='OPPO E-shop'){t.rev+=f.rev||0;t.ord+=f.ord||0}if(f.so||f.inv||f.st)t.rep.add(f.p)});return t}
+// Runrate = plain average weekly sell-out over the last N weeks up to the chosen week; N is chosen in the runrate box.
+const RRW=[2,4,6,8,12];
+const rrN=()=>Math.max(1,Math.min(26,+S.f.rrw||4));
+const lastN=(w0,n=rrN(),skip=0)=>Array.from({length:n},(_,i)=>backW(w0,i+skip));
 function soRange(ws){const set=new Set(ws);let s=0;each(f=>{if(set.has(f.w)&&PBY[f.p].kind!=='dist')s+=f.so||0});return s}
 function dos(stock,rr){return rr>0?stock/rr*7:(stock>0?Infinity:null)}
 function dosTag(d){if(d==null)return '<span class="tag t-n">no stock</span>';if(d==='nr')return '<span class="tag t-n">stock not reported</span>';if(d===0)return '<span class="tag t-crit">Out of stock</span>';if(d===Infinity)return '<span class="tag t-ser">no sales</span>';if(d<S.set.low)return `<span class="tag t-crit">Low ${fmt(d)}d</span>`;if(d>S.set.high)return `<span class="tag t-ser">Over ${fmt(d)}d</span>`;return `<span class="tag t-good">${fmt(d)}d</span>`}
 function rrRows(group){
-  const w0=S.f.to;if(w0==null)return [];const W=[];let k=w0;for(let i=0;i<8;i++){W.unshift(k);k=prevW(k)}const Wi=Object.fromEntries(W.map((w,i)=>[w,i]));
+  const w0=S.f.to;if(w0==null)return [];const N=rrN(),L=2*N;const W=[];let k=w0;for(let i=0;i<L;i++){W.unshift(k);k=prevW(k)}const Wi=Object.fromEntries(W.map((w,i)=>[w,i]));
   const rows=new Map();
   each(f=>{const i=Wi[f.w];if(i==null)return;const p=S.products.get(f.ean);if(!p)return;const key=group==='series'?p.series:group==='partner'?f.ean+'|'+f.p:f.ean;
-    let r=rows.get(key);if(!r){r={key,p,partner:group==='partner'?f.p:'',series:p.series,so:Array(8).fill(0),vs:Array(8).fill(0),invD:0,invR:0,si:0,st:0,nP:new Set()};rows.set(key,r)}
+    let r=rows.get(key);if(!r){r={key,p,partner:group==='partner'?f.p:'',series:p.series,so:Array(L).fill(0),vs:Array(L).fill(0),invD:0,invR:0,si:0,st:0,nP:new Set()};rows.set(key,r)}
     const kd=PBY[f.p].kind;const u=kd!=='dist'?(f.so||0):group==='partner'?(f.st||0):0;r.so[i]+=u;const rp=rrpOf(f.ean);if(rp)r.vs[i]+=u*rp;
-    if(i===7){if(kd==='dist')r.invD+=f.inv||0;else r.invR+=f.inv||0;r.si+=f.si||0;r.st+=f.st||0}
-    if((f.so||f.inv)&&i===7)r.nP.add(f.p)});
-  const out=[...rows.values()].map(r=>{const rr=sum(r.so.slice(4))/4,pr=sum(r.so.slice(0,4))/4,stock=r.invD+r.invR;const rrp=group==='series'?null:rrpOf(r.p.ean);const share=group==='partner'&&PBY[r.partner]?.kind!=='dist'?(()=>{let t=0;for(const x of rows.values())if(x.p.ean===r.p.ean&&PBY[x.partner]?.kind!=='dist')t+=sum(x.so.slice(4));return t?sum(r.so.slice(4))/t*100:null})():null;const val=sum(r.vs.slice(4))/4;return {...r,W,rr,pr,chg:pct(rr,pr),stock,dos:dos(stock,rr),wos:rr>0?stock/rr:null,last:r.so[7],name:group==='series'?r.series:r.p.display,rrp,share,val:val||(rrp===null&&group!=='series'?null:val)}});
+    if(i===L-1){if(kd==='dist')r.invD+=f.inv||0;else r.invR+=f.inv||0;r.si+=f.si||0;r.st+=f.st||0}
+    if((f.so||f.inv)&&i===L-1)r.nP.add(f.p)});
+  const out=[...rows.values()].map(r=>{const rr=sum(r.so.slice(N))/N,pr=sum(r.so.slice(0,N))/N,stock=r.invD+r.invR;const rrp=group==='series'?null:rrpOf(r.p.ean);const share=group==='partner'&&PBY[r.partner]?.kind!=='dist'?(()=>{let t=0;for(const x of rows.values())if(x.p.ean===r.p.ean&&PBY[x.partner]?.kind!=='dist')t+=sum(x.so.slice(N));return t?sum(r.so.slice(N))/t*100:null})():null;const val=sum(r.vs.slice(N))/N;return {...r,W,rr,pr,chg:pct(rr,pr),stock,dos:dos(stock,rr),wos:rr>0?stock/rr:null,last:r.so[L-1],name:group==='series'?r.series:r.p.display,rrp,share,val:val||(rrp===null&&group!=='series'?null:val)}});
   return out;
 }
 
@@ -572,32 +576,40 @@ function renderFilters(){
   $('#fAct').innerHTML=bits.length?`<span title="${esc(bits.join(', '))}">Filtered: <b>${esc(bits.length>3?bits.slice(0,2).join(', ')+' +'+(bits.length-2):bits.join(', '))}</b></span><button class="fchip" data-reset="1">Reset</button>`:'';
 }
 // the URL keeps the tab, week, comparison and filters, so a link opens exactly the same view
-function stateHash(){const f=S.f;const q=new URLSearchParams();if(f.to!=null&&!f.autoTo)q.set('w',f.to);if(f.cmp&&f.cmp!=='prev')q.set('vs',f.cmp.replace('wk:',''));if(f.range!==12)q.set('r',f.range);
+function stateHash(){const f=S.f;const q=new URLSearchParams();if(f.to!=null&&!f.autoTo)q.set('w',f.to);if(f.cmp&&f.cmp!=='prev')q.set('vs',f.cmp.replace('wk:',''));if(f.range!==12)q.set('r',f.range);if(rrN()!==4)q.set('rw',rrN());
   if(f.partners.size)q.set('p',[...f.partners].join(','));if(f.cats.size)q.set('c',[...f.cats].join(','));if(f.series)q.set('s',f.series);if(f.q)q.set('q',f.q);const t=q.toString();return '#'+S.tab+(t?'?'+t:'')}
 function writeHash(){const h=stateHash();if(decodeURIComponent(location.hash)!==decodeURIComponent(h))try{history.replaceState(null,'',h)}catch(e){}}
 function readHash(){const [t,qs]=location.hash.slice(1).split('?');if(TABS.includes(t))S.tab=t;const q=new URLSearchParams(qs||'');const f=S.f;
   if(q.has('w')){f.to=+q.get('w');f.autoTo=false}else f.autoTo=true;
-  const v=q.get('vs');f.cmp=v?(/^\d{4}$/.test(v)?'wk:'+v:v):'prev';f.range=q.has('r')?(+q.get('r')||0):12;
+  const v=q.get('vs');f.cmp=v?(/^\d{4}$/.test(v)?'wk:'+v:v):'prev';f.range=q.has('r')?(+q.get('r')||0):12;if(q.has('rw'))f.rrw=Math.max(1,Math.min(26,+q.get('rw')||4));
   f.partners=new Set((q.get('p')||'').split(',').filter(x=>PIDS.includes(x)));f.cats=new Set((q.get('c')||'').split(',').filter(x=>CATS.includes(x)));f.series=q.get('s')||'';f.q=q.get('q')||''}
 const delta=(c,label)=>c==null||!isFinite(c)?'':`<span class="${c>=0?'up':'down'}">${c>=0?'▲':'▼'} ${fmt(Math.abs(c))}%</span> ${label||''}`;
 function kpi(label,val,note){return `<div class="kpi"><div class="k-label">${esc(label)}</div><div class="k-val">${val}</div><div class="k-note">${note||'&nbsp;'}</div></div>`}
 function renderOverview(){
   const w0=S.f.to;if(w0==null)return;const ci=cmpInfo();const t0=totals(w0),t1=totalsC(ci);
-  const l4=[0,1,2,3].map(i=>backW(w0,i)),p4=[4,5,6,7].map(i=>backW(w0,i));const rr=soRange(l4)/4,rrp=soRange(p4)/4;const stock=t0.invD+t0.invR;const d=dos(stock,rr);const ch=pct(t0.so,t1.so);
+  const N=rrN();const l4=lastN(w0),p4=lastN(w0,N,N);const rr=soRange(l4)/N,rrp=soRange(p4)/N;const stock=t0.invD+t0.invR;const d=dos(stock,rr);const ch=pct(t0.so,t1.so);
   $('#headline').innerHTML=`${fmt(t0.so)} units sold in <em>${esc(wkL(w0))}</em>`;
   const rep=[...t0.rep].filter(p=>E.pset.has(p));const miss=PIDS.filter(p=>E.pset.has(p)&&!t0.rep.has(p));
   $('#lede').innerHTML=`${ch!=null?`<b>${ch>=0?'+':'−'}${fmt(Math.abs(ch))}%</b> on ${esc(ci.label)}. `:''}Channel stock of <b>${fmt(stock)}</b> units covers <b>${d===Infinity?'–':fmt(d)} days</b> at the current pace. ${rep.length} of ${E.pset.size} partners reported for ${esc(wkRange(w0))}${miss.length&&miss.length<5?`; missing ${esc(miss.join(', '))}`:''}.`;
-  $('#bigWk').textContent=`${wkL(l4[3])}–${wkL(w0)}`;$('#bigNum').textContent=fmt(rr);
-  // the runrate is the plain average of the last four weeks, so show the four weeks it comes from
-  const per=[...l4].reverse().map(w=>`${esc(wkL(w))} <b>${fmt(soRange([w]))}</b>`).join(' + ');
-  $('#bigSub').innerHTML=`${per} = ${fmt(rr*4)} ÷ 4. ${delta(pct(rr,rrp),`vs ${fmt(rrp)} a week in ${wkL(p4[3])}–${wkL(p4[0])}`)}`;
+  const first=l4[N-1];
+  $('#bigWk').innerHTML=`${esc(N>1?`${wkL(first)}–${wkL(w0)}`:wkL(w0))} <span class="muted">· ${N} week${N>1?'s':''}</span>`;$('#bigNum').textContent=fmt(rr,rr<10?1:0);
+  const per=`${wkRange(first).split('–')[0]}–${wkRange(w0).split('–')[1]||''}`;
+  // the period: quick lengths plus "from" any earlier week; it always ends at the chosen week (top bar)
+  $('#rrSeg').innerHTML=RRW.map(n=>`<button data-rw="${n}" class="${n===N?'on':''}">${n}</button>`).join('');
+  const back=S.weeks.filter(w=>w<=w0).slice(-26).reverse();
+  $('#rrFrom').innerHTML=back.map((w,i)=>`<option value="${i+1}"${i+1===N?' selected':''}>${esc(wkL(w))}</option>`).join('')+(N>back.length?`<option value="${N}" selected>${esc(wkL(first))}</option>`:'');
+  $('#rrTo').textContent=wkL(w0);
+  // the weeks it averages, as small bars, so the number can be checked at a glance
+  const vals=[...l4].reverse().map(w=>({w,u:soRange([w])}));const mx=Math.max(1,...vals.map(v=>v.u));
+  $('#rrBars').innerHTML=vals.map(v=>`<div class="rrb" title="${esc(wkL(v.w))} ${esc(wkRange(v.w))}: ${fmt(v.u)} units"><i style="height:${Math.max(3,Math.round(v.u/mx*34))}px"></i><b>${fmt(v.u)}</b><span>${esc(wkL(v.w))}</span></div>`).join('')+`<div class="rrb avg" title="Average"><i style="height:${Math.max(3,Math.round(rr/mx*34))}px"></i><b>${fmt(rr,rr<10?1:0)}</b><span>avg</span></div>`;
+  $('#bigSub').innerHTML=`Average of ${esc(per)}: ${fmt(rr*N)} units in ${N} week${N>1?'s':''} ÷ ${N} = <b>${fmt(rr,rr<10?1:0)}</b> a week. ${delta(pct(rr,rrp),`vs ${fmt(rrp)} a week in the ${N} weeks before (${wkL(p4[N-1])}–${wkL(p4[0])})`)}`;
   const W=weeksBetween(S.f.from,S.f.to);const byP=weekly('so',f=>f.p);
   const tot=W.map(w=>sum(SOP.filter(p=>E.pset.has(p)).map(p=>(byP.get(p)||{})[w]||0)));
   chart('chSpark',{grid:{left:0,right:0,top:6,bottom:0},xAxis:{type:'category',show:false,data:W.map(wkL),boundaryGap:false},yAxis:{type:'value',show:false,min:0},tooltip:{trigger:'axis',formatter:ps=>`${esc(ps[0].name)}: <b>${fmt(ps[0].value)}</b>`},
-    series:[{type:'line',data:tot,smooth:.3,symbol:'none',markArea:W.includes(l4[3])&&W.includes(w0)?{silent:true,itemStyle:{color:'rgba(255,255,255,.05)'},data:[[{xAxis:wkL(l4[3])},{xAxis:wkL(w0)}]]}:undefined,lineStyle:{width:2.4,color:P.accent,shadowColor:'rgba(52,232,158,.5)',shadowBlur:12},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(52,232,158,.32)'},{offset:1,color:'rgba(52,232,158,0)'}])}}]});
+    series:[{type:'line',data:tot,smooth:.3,symbol:'none',markArea:W.includes(w0)?{silent:true,itemStyle:{color:'rgba(52,232,158,.10)'},data:[[{xAxis:wkL(W.includes(first)?first:W[0])},{xAxis:wkL(w0)}]]}:undefined,lineStyle:{width:2.4,color:P.accent,shadowColor:'rgba(52,232,158,.5)',shadowBlur:12},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(52,232,158,.32)'},{offset:1,color:'rgba(52,232,158,0)'}])}}]});
   const es=E.pset.has('OPPO E-shop');const esU=[...S.facts.values()].filter(f=>f.p==='OPPO E-shop'&&f.w===w0&&E.eset.has(f.ean)).reduce((a,f)=>a+(f.so||0),0);
   const sv=w=>{let v=0,u=0,c=0;each(f=>{if(f.w!==w||PBY[f.p].kind==='dist'||!f.so)return;u+=f.so;const rp=rrpOf(f.ean);if(rp){v+=f.so*rp;c+=f.so}});return {v,u,c}};const v0=sv(w0),v1=ci.weeks.map(sv).reduce((a,x)=>({v:a.v+x.v/ci.weeks.length}),{v:0});
-  $('#kpis').innerHTML=kpi('Sell-out this week',fmt(t0.so),delta(ch,`vs ${fmtC(t1.so,ci)} in ${esc(ci.short)}`))+(v0.c?kpi('Sell-out value',fmtK(v0.v)+'\u00a0Kč',`${delta(pct(v0.v,v1.v),'vs '+esc(ci.short))} · at RRP, ${v0.c===v0.u?'all units priced':fmt(v0.c/v0.u*100)+'% of units priced'}`):'')+kpi('Channel stock',fmt(stock),`${fmt(t0.invD)} at distributors · ${fmt(t0.invR)} in retail`)+kpi('Days of stock',d===Infinity?'–':fmt(d),'stock ÷ 4-week runrate')+
+  $('#kpis').innerHTML=kpi('Sell-out this week',fmt(t0.so),delta(ch,`vs ${fmtC(t1.so,ci)} in ${esc(ci.short)}`))+(v0.c?kpi('Sell-out value',fmtK(v0.v)+'\u00a0Kč',`${delta(pct(v0.v,v1.v),'vs '+esc(ci.short))} · at RRP, ${v0.c===v0.u?'all units priced':fmt(v0.c/v0.u*100)+'% of units priced'}`):'')+kpi('Channel stock',fmt(stock),`${fmt(t0.invD)} at distributors · ${fmt(t0.invR)} in retail`)+kpi('Days of stock',d===Infinity?'–':fmt(d),`stock ÷ ${rrN()}-week runrate`)+
     kpi('Distributor sell-through',fmt(t0.st),`${delta(pct(t0.st,t1.st),'vs '+esc(ci.short))} · IRD sell-in ${fmt(t0.si)}`)+(es&&(t0.rev||esU)?kpi('E-shop revenue',fmtK(t0.rev)+'\u00a0Kč',`${fmt(t0.ord)} orders · ${fmt(esU)} units`):'');
   const sers=SOP.filter(p=>E.pset.has(p)&&byP.has(p)).map(p=>({name:p,type:'bar',stack:'so',barMaxWidth:44,itemStyle:{color:pColor(p),borderColor:P.surface,borderWidth:1.5,borderRadius:0},emphasis:{focus:'series'},data:W.map(w=>byP.get(p)[w]||0)}));
   if(!sers.length)empty('chWeekly','No sell-out in this selection.');else{
@@ -608,13 +620,13 @@ function renderOverview(){
      tooltip:{trigger:'axis',axisPointer:{type:'shadow',shadowStyle:{color:'rgba(255,255,255,.04)'}},formatter:ps=>{const i=ps[0].dataIndex;const rows=ps.filter(p=>p.seriesName!=='Total'&&p.value).sort((a,b)=>b.value-a.value);return `<b>${esc(wkL(W[i]))}</b> <span style="color:${P.ink2}">${esc(wkRange(W[i]))}</span><br>`+rows.map(p=>`${p.marker}${esc(p.seriesName)}<span style="float:right;margin-left:18px"><b>${fmt(p.value)}</b> <span style="color:${P.ink2};display:inline-block;min-width:44px;text-align:right">(${tot[i]?fmt(p.value/tot[i]*100,p.value/tot[i]<0.1?1:0):0} %)</span></span>`).join('<br>')+`<br><span style="color:${P.ink2}">Total</span><b style="float:right">${fmt(tot[i])}</b>`}},series:sers},
      p=>{if(p.componentType==='xAxis'){const w=W[W.map(wkL).indexOf(p.value)];if(w)setWeek(w)}else if(p.seriesName&&p.seriesName!=='Total')togglePartner(p.seriesName,true)})}
   const s4=new Map();const set4=new Set(l4);each(f=>{if(!set4.has(f.w)||PBY[f.p].kind==='dist')return;const p=S.products.get(f.ean);if(p)s4.set(p.series,(s4.get(p.series)||0)+(f.so||0))});
-  $('#subSeries').textContent=`Units in ${wkL(l4[3])}–${wkL(w0)}. Click a series to filter it.`;
+  $('#subSeries').textContent=`Units in ${wkL(first)}–${wkL(w0)} (the runrate period). Click a series to filter it.`;
   hbar('chSeries',[...s4].filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([label,value])=>({label,value,color:S.f.series===label?'#a7f3d0':P.accent})),{onClick:x=>{S.f.series=S.f.series===x.label?'':x.label;render()}});
   const sp=new Map();each(f=>{if(f.w===w0&&f.inv)sp.set(f.p,(sp.get(f.p)||0)+f.inv)});
   $('#subStock').textContent=`Units on hand in ${wkL(w0)}. Click a partner to focus on it.`;
   hbar('chStock',[...sp].sort((a,b)=>b[1]-a[1]).map(([label,value])=>({label,value,color:pColor(label)})),{onClick:x=>togglePartner(x.label,true),tip:x=>KINDL[PBY[x.label].kind]});
   const rows=rrRows('model').filter(r=>r.stock>0).sort((a,b)=>b.stock-a.stock).slice(0,18);
-  $('#subDos').innerHTML=`Biggest stocks in ${esc(wkL(w0))} ÷ 4-week runrate. <span style="color:${STAT.crit}">■</span> under ${S.set.low} days <span style="color:${STAT.good}">■</span> healthy <span style="color:${STAT.ser}">■</span> over ${S.set.high} days or no sales.`;
+  $('#subDos').innerHTML=`Biggest stocks in ${esc(wkL(w0))} ÷ ${rrN()}-week runrate. <span style="color:${STAT.crit}">■</span> under ${S.set.low} days <span style="color:${STAT.good}">■</span> healthy <span style="color:${STAT.ser}">■</span> over ${S.set.high} days or no sales.`;
   hbar('chDos',rows.map(r=>{const v=r.dos===Infinity?180:Math.min(r.dos,180);const st=r.dos===Infinity||r.dos>S.set.high?'ser':r.dos<S.set.low?'crit':'good';return {label:r.name,value:v,color:STAT[st],lab:r.dos===Infinity?'no sales':fmt(r.dos)+' days',ean:r.p.ean,r}}),{valFmt:v=>fmt(v)+' days',tip:x=>`Stock ${fmt(x.r.stock)} · runrate ${fmt(x.r.rr,1)} a week`,onClick:x=>openDrawer(x.ean)});
   const hm=weekly('so',f=>PBY[f.p].kind==='dist'?null:f.ean);hm.delete(null);
   const top=[...hm].map(([e,o])=>[e,sum(W.map(w=>o[w]||0))]).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,22);
@@ -685,14 +697,14 @@ function renderRunrates(){
   if(sh==='selling')rows=rows.filter(r=>r.rr>0);if(sh==='stock')rows=rows.filter(r=>r.stock>0);if(sh==='risk')rows=rows.filter(r=>r.dos!=null&&r.dos!==Infinity&&r.dos<S.set.low);
   if(g!=='partner')rows=rows.filter(r=>sum(r.so)||r.stock);
   const W=rows[0]?.W||[];$('#rrHead').textContent=`Runrates as of ${wkL(w0)}`;
-  $('#rrSub').textContent=`Runrate = average weekly sell-out over the last four weeks${W.length?` (${wkL(W[4])}–${wkL(W[7])})`:''}. Stock is what partners reported for ${wkL(w0)}; days of stock = stock ÷ runrate × 7. Value / wk = runrate at the official RRP in CZK incl. VAT (oppo.com, or the promotion plan where marked p).${g==='partner'?' Distributor rows show sell-through.':''}`;
+  $('#rrSub').textContent=`Runrate = average weekly sell-out over the last ${rrN()} week${rrN()>1?'s':''}${W.length?` (${wkL(W[W.length/2])}–${wkL(W[W.length-1])})`:''}; change the period in the runrate box on Overview. Stock is what partners reported for ${wkL(w0)}; days of stock = stock ÷ runrate × 7. Value / wk = runrate at the official RRP in CZK incl. VAT (oppo.com, or the promotion plan where marked p).${g==='partner'?' Distributor rows show sell-through.':''}`;
   $('#rrCount').textContent=`${fmt(rows.length)} rows`;
   const cols=[{k:'name',l:g==='series'?'Series':'Model',cls:'nm',h:r=>`<b>${esc(r.name)}</b>${g!=='series'?`<small>${esc(r.p.type)} · ${esc(r.p.ean.startsWith('x:')?'unpaired name':r.p.ean)}</small>`:''}`}];
   if(g==='partner')cols.push({k:'partner',l:'Partner',h:r=>`<span class="sw2" style="background:${pColor(r.partner)}"></span>${esc(r.partner)}`},{k:'share',l:'Share of model',num:1,h:r=>shCell(r.share)});
-  W.slice(4).forEach((w,i)=>cols.push({k:'w'+i,l:wkL(w),num:1,v:r=>r.so[4+i],h:r=>fmt(r.so[4+i])}));
-  cols.push({k:'tr',l:'8 weeks',h:r=>spark(r.so)},{k:'rr',l:'Runrate',num:1,h:r=>`<b>${fmt(r.rr,1)}</b>`});
+  {const S0=W.length-Math.min(6,W.length/2);W.slice(S0).forEach((w,i)=>cols.push({k:'w'+i,l:wkL(w),num:1,v:r=>r.so[S0+i],h:r=>fmt(r.so[S0+i])}))}
+  cols.push({k:'tr',l:`${2*rrN()} weeks`,h:r=>spark(r.so)},{k:'rr',l:'Runrate',num:1,h:r=>`<b>${fmt(r.rr,1)}</b>`});
   if(g!=='series')cols.push({k:'rrp',l:'RRP',num:1,h:r=>r.rrp==null?'<span class="muted" title="No official price found">–</span>':`${fmt(r.rrp)}${S.rrp.get(r.p.ean)?.src==='promotion plan'?'<sup class="muted" title="Standard RRP from the promotion plan"> p</sup>':''}`});
-  cols.push({k:'val',l:'Value / wk',num:1,h:r=>r.val==null?'<span class="muted">–</span>':fmtK(r.val)},{k:'chg',l:'vs prev 4w',num:1,h:r=>r.chg==null?'–':`<span class="${r.chg>=0?'up':'down'}">${r.chg>=0?'+':'−'}${fmt(Math.abs(r.chg))}%</span>`},
+  cols.push({k:'val',l:'Value / wk',num:1,h:r=>r.val==null?'<span class="muted">–</span>':fmtK(r.val)},{k:'chg',l:`vs prev ${rrN()}w`,num:1,h:r=>r.chg==null?'–':`<span class="${r.chg>=0?'up':'down'}">${r.chg>=0?'+':'−'}${fmt(Math.abs(r.chg))}%</span>`},
    {k:'stock',l:'Stock',num:1,h:r=>fmt(r.stock)},{k:'invD',l:'Distrib.',num:1,h:r=>fmt(r.invD)},{k:'invR',l:'Retail',num:1,h:r=>fmt(r.invR)},{k:'dos',l:'Days',num:1,h:r=>dosTag(r.dos)});
   const tot={name:'<b>Total</b>',rr:`<b>${fmt(sum(rows.map(r=>r.rr)),1)}</b>`,val:fmtK(sum(rows.map(r=>r.val||0))),stock:fmt(sum(rows.map(r=>r.stock))),invD:fmt(sum(rows.map(r=>r.invD))),invR:fmt(sum(rows.map(r=>r.invR)))};W.slice(4).forEach((w,i)=>tot['w'+i]=fmt(sum(rows.map(r=>r.so[4+i]))));
   table('rrTable',cols,rows,{key:'rr-'+g,sort:'rr',onRow:r=>g==='series'?(S.f.series=r.series,S.rr.g='model',render()):openDrawer(r.p.ean),foot:tot});
@@ -714,11 +726,11 @@ function renderShare(){
   table('msTable',cols,[...rows.values()],{key:'ms-'+g+parts.join(),sort:'u',onRow:r=>g==='series'?(S.f.series=r.name,S.ms.g='model',render()):openDrawer(r.p.ean),foot});
 }
 function renderPartners(){
-  const w0=S.f.to,ci=cmpInfo();const W8=[];let k=w0;for(let i=0;i<8;i++){W8.unshift(k);k=prevW(k)}
+  const w0=S.f.to,ci=cmpInfo();const N=rrN();const W8=[];let k=w0;for(let i=0;i<2*N;i++){W8.unshift(k);k=prevW(k)}
   const ag={};for(const id of PIDS)ag[id]={id,w:{},inv:0,last:null,skus:new Set()};const invRep=new Set();for(const f of S.facts.values())if(f.inv)invRep.add(f.p);
   each(f=>{const a=ag[f.p];const v=PBY[f.p].kind==='dist'?(f.st||0):(f.so||0);a.w[f.w]=(a.w[f.w]||0)+v;if(f.w===w0){a.inv+=f.inv||0;if(v>0)a.skus.add(f.ean)}if(v||f.inv)a.last=Math.max(a.last||0,f.w)});
-  const rows=PIDS.filter(id=>E.pset.has(id)).map(id=>{const a=ag[id];const rr=sum(W8.slice(4).map(w=>a.w[w]||0))/4;return {...a,kind:KINDL[PBY[id].kind],so0:a.w[w0]||0,so1:sum(ci.weeks.map(w=>a.w[w]||0))/ci.weeks.length,rr,dos:invRep.has(id)?dos(a.inv,rr):'nr',nsku:a.skus.size}});
-  const L4=new Set(W8.slice(4)),CW=new Set(ci.weeks);const tot={so0:0,so4:0,soC:0,st0:0,st4:0,stC:0};
+  const rows=PIDS.filter(id=>E.pset.has(id)).map(id=>{const a=ag[id];const rr=sum(W8.slice(N).map(w=>a.w[w]||0))/N;return {...a,kind:KINDL[PBY[id].kind],so0:a.w[w0]||0,so1:sum(ci.weeks.map(w=>a.w[w]||0))/ci.weeks.length,rr,dos:invRep.has(id)?dos(a.inv,rr):'nr',nsku:a.skus.size}});
+  const L4=new Set(W8.slice(N)),CW=new Set(ci.weeks);const tot={so0:0,so4:0,soC:0,st0:0,st4:0,stC:0};
   for(const f of S.facts.values()){if(!E.eset.has(f.ean))continue;const d=PBY[f.p].kind==='dist';const u=d?(f.st||0):(f.so||0);const k=d?'st':'so';if(f.w===w0)tot[k+'0']+=u;if(L4.has(f.w))tot[k+'4']+=u;if(CW.has(f.w))tot[k+'C']+=u/ci.weeks.length}
   for(const r of rows){const d=PBY[r.id].kind==='dist';const k=d?'st':'so';const u4=sum(W8.slice(4).map(w=>r.w[w]||0));r.sh0=tot[k+'0']?r.so0/tot[k+'0']*100:null;r.sh4=tot[k+'4']?u4/tot[k+'4']*100:null;const shC=tot[k+'C']?r.so1/tot[k+'C']*100:null;r.shd=r.sh0!=null&&shC!=null?r.sh0-shC:null;r.dist=d}
   $('#ptHead').textContent=`Partners in ${wkL(w0)}`;
@@ -1008,6 +1020,8 @@ function pwChart(r){const st=S.pw.st||{};const today=new Date().toISOString().sl
   if(!series.length||series.every(x=>x.data[0][0]===today))return empty('pwChart','The price history fills in with the daily checks.');
   chart('pwChart',{grid:{left:8,right:16,top:34,bottom:8,containLabel:true},legend:{top:0,textStyle:{color:P.ink2,fontSize:11},icon:'roundRect',itemWidth:10,itemHeight:4},
     tooltip:{trigger:'axis',valueFormatter:v=>fmt(v)+' Kč'},xAxis:{type:'time',...axisC(),splitLine:{show:false}},yAxis:{type:'value',scale:true,...axisC(),axisLabel:{color:P.ink2,fontSize:11,formatter:v=>v>=1e4?fmt(v/1e3,v%1e3?1:0)+'k':fmt(v)}},series})}
+function setRrw(n){S.f.rrw=Math.max(1,Math.min(26,+n||4));store('rrw',S.f.rrw);render()}
+(function wireRr(){$('#rrSeg').onclick=e=>{const b=e.target.closest('[data-rw]');if(b)setRrw(b.dataset.rw)};$('#rrFrom').onchange=e=>setRrw(e.target.value)})();
 (function wirePW(){const panel=$('#p-prices');if(!panel)return;
   $('#pwCheck').onclick=pwCheck;$('#pwFind').onclick=()=>pwFind();
   $('#pwTol').onchange=e=>{S.pw.tol=+e.target.value;store('pwtol',S.pw.tol);renderPW();pwBadge()};
@@ -1053,9 +1067,9 @@ function openDrawer(ean){
   $('#dwTitle').textContent=p.display;$('#dwMeta').textContent=`${p.type} · ${p.series} · ${p.ean.startsWith('x:')?'unpaired name':'EAN '+p.ean}${p.model?' · '+p.model:''}`;
   const f=[...S.facts.values()].filter(x=>x.ean===ean);const W=S.weeks.filter(w=>w<=S.f.to).slice(-16);const w0=S.f.to;
   const so=(w,pp)=>sum(f.filter(x=>x.w===w&&(!pp||x.p===pp)&&PBY[x.p].kind!=='dist').map(x=>x.so));
-  const rr=sum([0,1,2,3].map(i=>so(backW(w0,i))))/4;const stock=sum(f.filter(x=>x.w===w0).map(x=>x.inv));
+  const rr=sum(lastN(w0).map(w=>so(w)))/rrN();const stock=sum(f.filter(x=>x.w===w0).map(x=>x.inv));
   const promos=S.promos.filter(pr=>pr.eans.includes(ean));const parts=PIDS.filter(id=>f.some(x=>x.p===id));const d=dos(stock,rr);
-  $('#dwBody').innerHTML=`<div class="facts"><div><b>${fmt(so(w0))}</b><span>sell-out ${esc(wkL(w0))}</span></div><div><b>${fmt(rr,1)}</b><span>4-week runrate</span></div><div><b>${fmt(stock)}</b><span>channel stock</span></div><div><b>${d==null?'–':d===Infinity?'no sales':fmt(d)}</b><span>days of stock</span></div></div>
+  $('#dwBody').innerHTML=`<div class="facts"><div><b>${fmt(so(w0))}</b><span>sell-out ${esc(wkL(w0))}</span></div><div><b>${fmt(rr,1)}</b><span>${rrN()}-week runrate</span></div><div><b>${fmt(stock)}</b><span>channel stock</span></div><div><b>${d==null?'–':d===Infinity?'no sales':fmt(d)}</b><span>days of stock</span></div></div>
    ${(()=>{const o=S.rrp.get(ean);if(!o)return '<p class="note" style="margin:-4px 0 14px">No official price found for this product.</p>';return `<p class="note" style="margin:-4px 0 14px">RRP <b>${fmt(o.rrp)} Kč</b>${o.src==='oppo.com'?` on <a href="${esc(o.url)}" target="_blank" rel="noopener">oppo.com</a>${o.price!=null&&o.price<o.rrp?`, selling there for ${fmt(o.price)} Kč${o.promoCode?' with code '+esc(o.promoCode):''}`:''}${o.soldOut?' (sold out there)':''}${o.plan?` · promotion plan says ${fmt(o.plan)} Kč`:''}`:' from the promotion plan (Standard RRP)'}${rr?` · a week at this pace is worth <b>${fmtK(rr*o.rrp)} Kč</b>`:''}</p>`})()}
    <h3>Weekly sell-out by partner</h3><div class="chart" style="height:250px"><div class="ch" id="chDw"></div></div>
    <h3>Channel stock</h3><div class="chart" style="height:170px"><div class="ch" id="chDw2"></div></div>
