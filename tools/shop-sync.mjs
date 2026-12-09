@@ -6,7 +6,9 @@
 //   - Alza through alza-mcp-community (recommended by Alza for price checking), which drives a real
 //     browser on this machine. Off unless ALZA_MCP=1 is set (the installer asks). The first run downloads it
 //     and its Chromium (~100 MB).
-//   - Planeo like any shop page: its product pages carry the price, stock and EAN as structured data.
+//   - Planeo like any shop page (its product pages carry the price, stock and EAN as structured data), only
+//     when PLANEO=1: Planeo refuses automated requests from home connections too (HTTP 403, Dec 2026), so its
+//     prices come from Zboží.cz unless that changes.
 // Prices go to the dashboard's price checker; while this keeps running, the server stops trying those shops,
 // and if it stops for more than three days the dashboard falls back to Zboží.cz.
 //
@@ -15,6 +17,7 @@
 //   DASHBOARD_PASSWORD  the password to open the dashboard
 //   UPLOAD_PASSWORD     the upload password (if the dashboard has one)
 //   ALZA_MCP=1          also read Alza through alza-mcp-community
+//   PLANEO=1            also try Planeo's own pages (off: Planeo refuses automated requests)
 // Usage: node tools/shop-sync.mjs [--only alza|planeo] [--limit N] [--dry]
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -212,6 +215,7 @@ async function main() {
   for (const [id, fn] of [['alza', syncAlza], ['planeo', syncPlaneo]]) {
     if (ONLY && ONLY !== id) continue;
     if (id === 'alza' && !ALZA_ON) { log('alza: off (set ALZA_MCP=1 to read Alza through alza-mcp-community)'); continue; }
+    if (id === 'planeo' && process.env.PLANEO !== '1' && ONLY !== 'planeo') { log('planeo: off, its prices come from Zboží.cz (set PLANEO=1 to try its own pages)'); continue; }
     let items = [];
     try { items = await fn(st, eans, names); }
     catch (e) { log(`${id}: stopped: ${e.message}`); continue; }
