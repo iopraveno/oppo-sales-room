@@ -7,13 +7,16 @@
 //   POST /api/pricewatch {op:'dismiss', shop, url}  -> forget a found page that isn't ours
 //   POST /api/pricewatch {op:'eol', key, on}    -> mark a model family ('family:reno15') or a product as end of life
 //   POST /api/pricewatch {op:'products', items, watch, hash}  -> the EANs we sell (pages are paired by EAN) and the ones to watch
+//   POST /api/pricewatch {op:'reset', shop | 'all'}  -> start a shop (or every shop) over: forget its links, prices and searches
+// Used, refurbished and unpacked goods (Mobil Pohotovost's …-b-pouzity-…, …-zanovni-…) are never compared: such pages
+// are unpaired as soon as they are recognised and remembered, so they are not found or paired again.
 // Shops that can't be read directly (Alza) and products without a link get their offer from Zboží.cz.
 //   POST /api/pricewatch {op:'ingest', shop, items}  -> prices read on someone's computer (tools/shop-sync.mjs: Alza via
 //        alza-mcp-community, Planeo by plain reading); needs the upload password like publishing data
 //   GET  with "Authorization: Bearer <CRON_SECRET>" -> the daily run (Vercel cron)
 import { storeReady, readBytes, writeBytes } from '../lib/runrates-store.js';
 import { refresh as refreshStore, readSaved as readStore, seed as storeSeed } from '../lib/oppo-prices-store.js';
-import { SHOPS, OPPO, ZBOZI, shopById, ownsUrl, discoverShop, checkPages, zboziFind, zboziPage, pool } from '../lib/pricewatch.js';
+import { SHOPS, OPPO, ZBOZI, shopById, ownsUrl, discoverShop, checkPages, zboziFind, zboziPage, pool, usedReason } from '../lib/pricewatch.js';
 import { isCron } from './prices.js';
 import { safeEqual } from '../lib/auth.js';
 
@@ -24,7 +27,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
 
-const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], productsHash: '', comp: {}, compx: {}, compAt: null, eol: ['family:reno15'], seen: {}, ignored: {}, rot: 0, running: null });
+const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], productsHash: '', comp: {}, compx: {}, compAt: null, eol: ['family:reno15'], seen: {}, ignored: {}, used: {}, rot: 0, running: null });
 async function load() {
   const b = await readBytes(FILE);
   if (!b) return blank();
@@ -32,11 +35,48 @@ async function load() {
 }
 const save = (st) => writeBytes(FILE, Buffer.from(JSON.stringify(st)), 'application/json');
 // Long runs fetch first and write after; re-reading right before the write keeps links someone added meanwhile.
-async function mutate(fn) { const st = await load(); const r = await fn(st); await save(st); return r ?? st; }
+async function mutate(fn) { const st = await load(); scrub(st); const r = await fn(st); await save(st); return r ?? st; }
+
+/* ---------- used goods ---------- */
+// st.used[shop][url] = {why, name, at}: pages that sell used, refurbished or unpacked goods
+function markUsed(st, shop, url, why, name, at) {
+  if (!url) return;
+  const m = st.used[shop] || (st.used[shop] = {});
+  if (!m[url]) m[url] = { why: String(why || 'used').slice(0, 120), name: name ? String(name).slice(0, 140) : undefined, at };
+  const keys = Object.keys(m);
+  if (keys.length > 600) for (const k of keys.slice(0, keys.length - 600)) delete m[k];
+}
+const isUsed = (st, shop, url) => !!(url && st.used?.[shop]?.[url]);
+// unpair a page that turned out to be used; its prices go too (they were never the new product's)
+function dropUsed(st, key, why, at) {
+  const l = st.links[key];
+  const [shop] = key.split('|');
+  markUsed(st, shop, l?.url, why, l?.name || st.latest[key]?.name, at);
+  delete st.links[key]; delete st.latest[key]; delete st.history[key];
+  const sh = st.shops[shop] || (st.shops[shop] = {});
+  sh.usedRemoved = (sh.usedRemoved || 0) + 1; sh.usedAt = at;
+}
+// links and found pages whose link or name already says used (…-b-pouzity-…, "rozbaleno"): out, without reading them
+function scrub(st, at = new Date().toISOString()) {
+  let n = 0;
+  st.used = st.used || {};
+  for (const [key, l] of Object.entries(st.links || {})) {
+    if (!l?.url) continue;
+    const [shop] = key.split('|');
+    const why = usedReason({ url: l.url, name: l.name || st.latest?.[key]?.name }) || (isUsed(st, shop, l.url) && l.src !== 'manual' ? st.used[shop][l.url].why : null);
+    if (why) { dropUsed(st, key, why, at); n++; }
+  }
+  for (const [shop, list] of Object.entries(st.candidates || {})) {
+    const keep = (list || []).filter((c) => { const why = isUsed(st, shop, c.url) ? 'known' : usedReason({ url: c.url, name: c.name }); if (why && why !== 'known') markUsed(st, shop, c.url, why, c.name, at); return !why; });
+    if (keep.length !== (list || []).length) { st.candidates[shop] = keep; n++; }
+  }
+  return n;
+}
 
 function publicState(st, extra = {}) {
-  const { seen, ignored, ...rest } = st;
-  return { ...rest, shopList: [...SHOPS, OPPO, ZBOZI].map(({ id, name, partner, domain }) => ({ id, name, partner, domain })), ...extra };
+  const { seen, ignored, used, ...rest } = st;
+  const usedN = Object.fromEntries(Object.entries(used || {}).map(([k, m]) => [k, Object.keys(m || {}).length]));
+  return { ...rest, usedN, shopList: [...SHOPS, OPPO, ZBOZI].map(({ id, name, partner, domain }) => ({ id, name, partner, domain })), ...extra };
 }
 
 function record(st, key, r, at) {
@@ -92,6 +132,8 @@ function applyChecks(st, results, at) {
       for (const v of r.all || []) if (v.ean && v.price != null) st.eshop[v.ean] = { price: v.price, avail: v.avail, name: v.name, code: key.split('|')[1], at };
       continue;
     }
+    // a used or refurbished page is unpaired (when it is still the page that was read)
+    if (r.used) { if (st.links[key]?.url === r.url) dropUsed(st, key, r.used, at); continue; }
     if (r.skipped && st.latest[key]) { st.latest[key].tried = at; } else record(st, key, r, at);
     const s = stat[shop] || (stat[shop] = { ok: 0, err: 0, blocked: 0 });
     if (r.blocked) s.blocked++; else if (r.err) s.err++; else s.ok++;
@@ -116,18 +158,22 @@ async function runCheck({ deadline, only = null, refresh = true, by = '' }) {
     applyChecks(st, results, at);
     if (!only) st.checkedAt = at;
     st.running = null;
-    return { st, left, checked: Object.keys(results).filter((k) => !k.startsWith('oppo|')).length };
+    return { st, left, results, checked: Object.keys(results).filter((k) => !k.startsWith('oppo|')).length };
   });
 }
 
 async function runDiscover(shop, { deadline, by = '' }) {
   const st0 = await load();
   const known = new Set((st0.products || []).map((p) => p.ean));
-  const linked = new Set([...Object.entries(st0.links).filter(([k, l]) => k.startsWith(shop.id + '|') && l?.url).map(([, l]) => l.url), ...(st0.ignored[shop.id] || [])]);
+  const linked = new Set([...Object.entries(st0.links).filter(([k, l]) => k.startsWith(shop.id + '|') && l?.url).map(([, l]) => l.url), ...(st0.ignored[shop.id] || []), ...Object.keys(st0.used?.[shop.id] || {})]);
   const r = await discoverShop(shop, { known, seen: st0.seen[shop.id] || {}, linked, deadline });
   const at = new Date().toISOString();
   return mutate((st) => {
     let added = 0;
+    for (const u of r.used || []) {
+      markUsed(st, shop.id, u.url, u.why, u.name, at);
+      for (const [k, l] of Object.entries(st.links)) if (k.startsWith(shop.id + '|') && l?.url === u.url) dropUsed(st, k, u.why, at);
+    }
     for (const l of r.links) {
       const key = `${shop.id}|${l.ean}`;
       const cur = st.links[key];
@@ -139,16 +185,16 @@ async function runDiscover(shop, { deadline, by = '' }) {
     const ign = new Set(st.ignored[shop.id] || []);
     const cand = new Map((st.candidates[shop.id] || []).map((c) => [c.url, c]));
     for (const c of r.candidates) cand.set(c.url, { ...c, at });
-    st.candidates[shop.id] = [...cand.values()].filter((c) => !linkedNow.has(c.url) && !ign.has(c.url)).slice(-150);
+    st.candidates[shop.id] = [...cand.values()].filter((c) => !linkedNow.has(c.url) && !ign.has(c.url) && !isUsed(st, shop.id, c.url)).slice(-150);
     // pages looked at: skipped for 30 days, forgotten after 60
     const seen = { ...(st.seen[shop.id] || {}), ...r.seen };
     const cut = Date.now() - 60 * 864e5;
     st.seen[shop.id] = Object.fromEntries(Object.entries(seen).filter(([, d]) => Date.parse(d) > cut).slice(-2500));
     const prev = st.shops[shop.id] || {};
     const status = r.status === 'blocked' ? 'blocked' : r.links.length ? 'ok' : (prev.status && prev.status !== 'blocked' ? prev.status : 'new');
-    st.shops[shop.id] = { ...prev, status, discAt: at, found: r.links.length, added, pages: r.pages, urls: r.urls, discNote: r.note || '', note: r.status === 'blocked' ? r.note : prev.note };
+    st.shops[shop.id] = { ...prev, status, discAt: at, found: r.links.length, added, pages: r.pages, urls: r.urls, usedSkipped: (r.used || []).length, discNote: r.note || '', note: r.status === 'blocked' ? r.note : prev.note };
     st.running = null;
-    return { st, found: r.links.length, added, candidates: r.candidates.length, status: r.status, note: r.note };
+    return { st, found: r.links.length, added, used: (r.used || []).length, candidates: r.candidates.length, status: r.status, note: r.note };
   });
 }
 
@@ -205,7 +251,13 @@ async function runCompare({ deadline, force = false }) {
     for (const [src, r] of [...Object.entries(res), ...Object.entries(resx)]) for (const o of r.offers || []) if (o.shop) pushHist(st, `z|${o.shop}|${src}`, o.price, o.avail, at.slice(0, 10));
     for (const k of Object.keys(st.compx)) if (!want.has(k) && Date.now() - (Date.parse(st.compx[k].tried || 0) || 0) > 7 * 864e5) delete st.compx[k];
     const okN = Object.values(res).filter((r) => r.offers).length;
-    st.shops.zbozi = { ...(st.shops.zbozi || {}), status: blocked >= 2 ? 'blocked' : okN || !todo.length ? 'ok' : (st.shops.zbozi?.status || 'new'), checkedAt: todo.length ? at : st.shops.zbozi?.checkedAt, found: Object.values(st.comp).filter((c) => c.offers).length };
+    // why nothing came back, for the shop card
+    const errs = {};
+    for (const r of Object.values(res)) if (r.err) errs[r.err] = (errs[r.err] || 0) + 1;
+    const topErr = Object.entries(errs).sort((x, y) => y[1] - x[1])[0];
+    const noneN = Object.values(res).filter((r) => r.none).length;
+    st.shops.zbozi = { ...(st.shops.zbozi || {}), status: blocked >= 2 ? 'blocked' : okN || !todo.length ? 'ok' : (st.shops.zbozi?.status || 'new'), checkedAt: todo.length ? at : st.shops.zbozi?.checkedAt, found: Object.values(st.comp).filter((c) => c.offers).length,
+      ...(todo.length ? { lastErr: topErr ? `${topErr[0]} (${topErr[1]}×)` : undefined, lastNone: noneN || undefined, lastOk: okN } : {}) };
     if (todo.length) st.compAt = at;
     st.running = null;
     return { st, left: todo.filter((e) => !res[e]).length + xdue.filter(([k]) => !resx[k]).length, done: Object.keys(res).length + Object.keys(resx).length };
@@ -223,7 +275,12 @@ const unlock = () => mutate((st) => { st.running = null; }).catch(() => {});
 
 export async function GET(request) {
   if (!storeReady()) return json({ error: 'No Blob store is connected to this Vercel project yet.' }, 503);
-  if (!isCron(request)) return json(publicState(await load()));
+  if (!isCron(request)) {
+    const st = await load();
+    // pages already known to be used (from their link) are unpaired on the first look, not at the next check
+    if (scrub(st)) await save(st).catch(() => {});
+    return json(publicState(st));
+  }
   // daily run: OPPO store + every linked page, then (time permitting) look for new pages on one shop in turn
   const t0 = Date.now();
   const deadline = t0 + BUDGET_MS;
@@ -281,17 +338,28 @@ export async function POST(request) {
     const key = `${shop.id}|${ean}`;
     const url = String(body.url || '').trim();
     if (url && !ownsUrl(shop, url)) return json({ error: `That link isn't on ${shop.domain}.` }, 400);
+    const why = url ? usedReason({ url }) : null;
+    if (why) return json({ error: `That page sells a used or unpacked product (${why}). Only new products are compared; paste the link to the new one.` }, 400);
     const at = new Date().toISOString();
     await mutate((st) => {
       const name = String(body.name || '').slice(0, 140) || undefined;
+      const old = st.links[key]?.url;
       if (body.none) st.links[key] = { none: true, at, by: by || undefined };
-      else if (!url) { delete st.links[key]; delete st.latest[key]; }
-      else st.links[key] = { url, src: 'manual', at, by: by || undefined, name };
+      else if (!url && body.used && old) dropUsed(st, key, `marked as used${by ? ' by ' + by : ''}`, at);
+      else if (!url) {
+        delete st.links[key]; delete st.latest[key];
+        // a removed page is not found or paired again by itself (pasting it back by hand still works)
+        if (old) st.ignored[shop.id] = [...new Set([...(st.ignored[shop.id] || []), old])].slice(-500);
+      } else {
+        st.links[key] = { url, src: 'manual', at, by: by || undefined, name };
+        st.ignored[shop.id] = (st.ignored[shop.id] || []).filter((u) => u !== url);
+      }
       if (url) st.candidates[shop.id] = (st.candidates[shop.id] || []).filter((c) => c.url !== url);
     });
     if (!url) return json(publicState(await load()));
     const r = await runCheck({ deadline: Date.now() + 25000, only: new Set([key]), refresh: false });
-    return json(publicState(r.st, { result: r.st.latest[key] || null }));
+    const u = r.results?.[key];
+    return json(publicState(r.st, { result: r.st.latest[key] || (u?.used ? { used: u.used, err: u.err } : null) }));
   }
 
   if (op === 'links') {
@@ -304,6 +372,7 @@ export async function POST(request) {
         const ean = String(it?.ean || '');
         const url = String(it?.url || '').trim();
         if (!shop || shop.id === 'oppo' || shop.id === 'zbozi' || !ID_RE.test(ean) || !ownsUrl(shop, url)) continue;
+        if (isUsed(st, shop.id, url) || usedReason({ url, name: it.name })) continue;
         const key = `${shop.id}|${ean}`;
         if (st.links[key]) continue;
         st.links[key] = { url, src: it.src === 'new' ? 'new' : 'match', at, by: by || undefined, name: String(it.name || '').slice(0, 140) || undefined };
@@ -333,6 +402,8 @@ export async function POST(request) {
         const key = `${shop.id}|${ean}`;
         const cur = s.links[key];
         if (cur?.none) continue;
+        const why = (it.used ? String(it.used).slice(0, 120) : null) || usedReason({ url, name: it.name }) || (it.condition ? usedReason({ cond: String(it.condition) }) : null);
+        if (why) { if (cur?.url && cur.url === url) dropUsed(s, key, why, at); else markUsed(s, shop.id, url, why, it.name, at); continue; }
         if (!cur || (cur.src !== 'manual' && url && cur.url !== url)) { if (!url) continue; s.links[key] = { url, src: 'sync', at, code: it.code ? String(it.code).slice(0, 40) : undefined }; }
         else if (it.code && !cur.code) cur.code = String(it.code).slice(0, 40);
         if (it.err) { record(s, key, { err: String(it.err).slice(0, 160) }, at); continue; }
@@ -345,6 +416,34 @@ export async function POST(request) {
       s.shops[shop.id] = { ...(s.shops[shop.id] || {}), via: 'sync', syncAt: at, syncN: saved, syncAgent: String(body.agent || '').slice(0, 80) || undefined };
     });
     return json(publicState(st, { saved }));
+  }
+
+  if (op === 'reset') {
+    // start over: the shop's links (also the ones paired by hand), prices, history, found pages and searches are
+    // forgotten; the next search and check fill them in again. Pages known to be used stay remembered, end of life
+    // stays. For every shop at once, the links read by the shop sync on a computer (Alza) are kept: it checks them daily.
+    const all = body.shop === 'all';
+    const ids = all ? SHOPS.map((x) => x.id) : SHOPS.some((x) => x.id === body.shop) ? [String(body.shop)] : null;
+    if (!ids) return json({ error: 'Unknown shop.' }, 400);
+    const l = await lock('reset');
+    if (l.busy) return json(publicState(await load(), { busy: l.busy }), 409);
+    const at = new Date().toISOString();
+    let gone = 0;
+    let st;
+    try { st = await mutate((s) => {
+      for (const id of ids) {
+        const keep = (k) => all && s.links[k]?.src === 'sync';
+        for (const k of Object.keys(s.links)) if (k.startsWith(id + '|') && !keep(k)) { delete s.links[k]; gone++; }
+        for (const k of Object.keys(s.latest)) if (k.startsWith(id + '|') && !s.links[k]) delete s.latest[k];
+        for (const k of Object.keys(s.history)) if ((k.startsWith(id + '|') && !s.links[k]) || k.startsWith(`z|${id}|`)) delete s.history[k];
+        delete s.candidates[id]; delete s.seen[id]; delete s.ignored[id];
+        const prev = s.shops[id] || {};
+        s.shops[id] = { via: prev.via, syncAt: prev.syncAt, syncN: prev.syncN, syncAgent: prev.syncAgent, resetAt: at, resetBy: by || undefined };
+      }
+      if (all) { s.comp = {}; s.compx = {}; s.compAt = null; s.shops.zbozi = {}; for (const k of Object.keys(s.history)) if (k.startsWith('z|')) delete s.history[k]; }
+      s.running = null;
+    }); } catch (e) { await unlock(); return json({ error: String(e.message || e) }, 500); }
+    return json(publicState(st, { reset: ids, removed: gone }));
   }
 
   if (op === 'eol') {
