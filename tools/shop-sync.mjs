@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+// Shop sync: reads Alza and Planeo prices on this computer and sends them to the dashboard.
+//
+// Both shops turn the dashboard's server away (it runs in a data centre), but answer a normal internet
+// connection. So this runs on a team member's Mac once a day:
+//   - Alza through alza-mcp-community (recommended by Alza for price checking), which drives a real
+//     browser on this machine. Off unless ALZA_MCP=1 is set (the installer asks). The first run downloads it
+//     and its Chromium (~100 MB).
+//   - Planeo like any shop page: its product pages carry the price, stock and EAN as structured data.
+// Prices go to the dashboard's price checker; while this keeps running, the server stops trying those shops,
+// and if it stops for more than three days the dashboard falls back to Zboží.cz.
+//
+// Settings (environment, or ~/.oppo-sales-room/sync.env with KEY=value lines):
+//   SITE                the dashboard address, e.g. https://oppo-sales-room.vercel.app
+//   DASHBOARD_PASSWORD  the password to open the dashboard
+//   UPLOAD_PASSWORD     the upload password (if the dashboard has one)
+//   ALZA_MCP=1          also read Alza through alza-mcp-community
+// Usage: node tools/shop-sync.mjs [--only alza|planeo] [--limit N] [--dry]
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
+import { join } from 'node:path';
+import { shopById, shopHome, ownsUrl, getText, readOffer, readPromo, pageText, hrefs, looksBlocked, romOfName } from '../lib/pricewatch.js';
+
+const ENV_FILE = join(homedir(), '.oppo-sales-room', 'sync.env');
+if (existsSync(ENV_FILE)) {
+  for (const line of readFileSync(ENV_FILE, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+}
+const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
+const ONLY = arg('--only');
+const LIMIT = +arg('--limit') || 0;
+const DRY = process.argv.includes('--dry');
+const SITE = String(process.env.SITE || '').replace(/\/$/, '');
+const ALZA_ON = process.env.ALZA_MCP === '1' || process.argv.includes('--alza');
+// the package was renamed from alza-mcp; the old name is the fallback
+const ALZA_CMDS = process.env.ALZA_MCP_CMD ? [process.env.ALZA_MCP_CMD.split(' ')] : [['npx', '-y', 'alza-mcp-community@0.6'], ['npx', '-y', 'alza-mcp@latest']];
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- the dashboard ---------- */
+async function login() {
+  const r = await fetch(SITE + '/api/login', { method: 'POST', body: new URLSearchParams({ password: process.env.DASHBOARD_PASSWORD || '' }), redirect: 'manual' });
+  const cookie = (r.headers.getSetCookie?.() || [r.headers.get('set-cookie')]).filter(Boolean).map((c) => c.split(';')[0]).join('; ');
+  if (!cookie) throw new Error('Could not sign in to the dashboard. Check SITE and DASHBOARD_PASSWORD.');
+  return cookie;
+}
+async function api(cookie, body) {
+  const r = await fetch(SITE + '/api/pricewatch', {
+    method: body ? 'POST' : 'GET',
+    headers: { cookie, 'content-type': 'application/json', 'x-upload-key': process.env.UPLOAD_PASSWORD || '', 'x-by': encodeURIComponent('shop sync') },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `The dashboard answered HTTP ${r.status}`);
+  return j;
+}
+
+/* ---------- matching ---------- */
+// The shop's product must be the same model and storage as ours (a search by EAN can return a near miss).
+const norm = (s) => String(s || '').toLowerCase().replace(/\b(reno|pad|watch|band|buds|enco|air)\s+(\d+)(?!\s*(?:gb|tb|mm|w)\b)/g, '$1$2');
+const modelToks = (n) => norm(n).split(/[^a-z0-9]+/).filter((t) => /\d/.test(t) && /[a-z]/.test(t) && !/^\d+(gb|tb|g|mah|w|mm|hz|m|a)$/.test(t) && !/^[45]g$/.test(t) && !/^cph\d+$/.test(t));
+const VARIANT = /\b(pro|ultra|max|plus|lite|mini|neo|fe)\b/g;
+export function sameModel(ours, theirs) {
+  const a = modelToks(ours), b = new Set(modelToks(theirs));
+  if (a.length && !a.every((t) => b.has(t))) return false;
+  const va = [...new Set(norm(ours).match(VARIANT) || [])].sort().join(), vb = [...new Set(norm(theirs).match(VARIANT) || [])].sort().join();
+  if (va !== vb) return false;
+  const ra = romOfName(ours), rb = romOfName(theirs);
+  return !ra || !rb || ra === rb;
+}
+const cleanUrl = (u) => { try { const x = new URL(u); x.search = ''; x.hash = ''; return x.href; } catch { return u; } };
+
+/* ---------- Alza through alza-mcp-community ---------- */
+function startMcp(cmd) {
+  const p = spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
+  let buf = '';
+  let id = 0;
+  const wait = new Map();
+  p.stderr.on('data', (d) => { if (process.env.SYNC_DEBUG) process.stderr.write(d); });
+  p.stdout.setEncoding('utf8');
+  p.stdout.on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      let m;
+      try { m = JSON.parse(line); } catch { continue; }
+      if (m.id != null && wait.has(m.id)) { const w = wait.get(m.id); wait.delete(m.id); m.error ? w.rej(new Error(m.error.message)) : w.res(m.result); }
+    }
+  });
+  const exited = new Promise((r) => p.on('exit', r));
+  const send = (o) => p.stdin.write(JSON.stringify(o) + '\n');
+  const call = (method, params, ms = 180000) => new Promise((res, rej) => {
+    const i = ++id;
+    const t = setTimeout(() => { if (wait.delete(i)) rej(new Error(`${method} took too long`)); }, ms);
+    wait.set(i, { res: (v) => { clearTimeout(t); res(v); }, rej: (e) => { clearTimeout(t); rej(e); } });
+    send({ jsonrpc: '2.0', id: i, method, params });
+  });
+  return {
+    async start() {
+      await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error('alza-mcp-community did not start (is Node.js 20+ installed?)'); })]);
+      send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    },
+    async tool(name, args) {
+      const r = await call('tools/call', { name, arguments: args });
+      if (r?.isError) throw new Error((r.content || []).map((c) => c.text).join(' ').slice(0, 300) || `${name} failed`);
+      return r?.structuredContent || {};
+    },
+    close() { try { p.stdin.end(); p.kill(); } catch { /* already gone */ } },
+  };
+}
+const alzaAvail = (a) => { const s = String(a || '').toLowerCase(); if (!s) return null; if (/in stock|limited/.test(s)) return 'in'; if (/preorder/.test(s)) return 'pre'; if (/out of stock|discontinued|not purchasable/.test(s)) return 'out'; return 'order'; };
+
+async function syncAlza(st, eans, names) {
+  const shop = shopById('alza');
+  log('Alza: starting alza-mcp-community (the first run downloads it and a browser, give it a few minutes)');
+  let mcp = null;
+  for (const cmd of ALZA_CMDS) {
+    const m = startMcp(cmd);
+    try { await m.start(); mcp = m; break; } catch (e) { m.close(); log(`Alza: ${cmd.join(' ')}: ${e.message}`); }
+  }
+  if (!mcp) throw new Error('alza-mcp-community could not be started');
+  const items = [];
+  try {
+    for (const ean of eans) {
+      const link = st.links?.[`alza|${ean}`];
+      if (link?.none) continue;
+      const ours = names.get(ean) || '';
+      try {
+        let p = null;
+        if (link?.code) p = (await mcp.tool('get_product', { code: link.code })).product || null;
+        if (!p) {
+          const list = (await mcp.tool('search_products', { query: ean, limit: 5 })).products || [];
+          p = list.find((x) => !x.condition && /oppo/i.test(x.name) && sameModel(ours, x.name)) || null;
+        }
+        if (!p || p.price == null) { log(`Alza: ${ours || ean} not found`); continue; }
+        const url = cleanUrl(p.url);
+        if (!ownsUrl(shop, url)) { log(`Alza: ${p.name}: unexpected link ${url}`); continue; }
+        items.push({ ean, url, code: p.code, name: p.name, price: p.price, promoPrice: p.priceNow, promoCode: p.promoCode, avail: alzaAvail(p.availability) });
+        log(`Alza: ${p.name} ${p.price} Kč${p.promoCode ? ` (${p.priceNow} with ${p.promoCode})` : ''}, ${p.availability || '?'}`);
+      } catch (e) {
+        log(`Alza: ${ours || ean}: ${e.message}`);
+        if (link?.url) items.push({ ean, url: link.url, err: e.message });
+        if (/cloudflare|challenge/i.test(e.message)) { log('Alza: Cloudflare stopped the browser; trying again tomorrow.'); break; }
+      }
+    }
+  } finally { mcp.close(); }
+  return items;
+}
+
+/* ---------- Planeo: plain product pages ---------- */
+async function readPlaneo(shop, url, ean) {
+  const r = await getText(url, shop);
+  if (looksBlocked(r)) throw new Error(`Planeo refused the page (HTTP ${r.status})`);
+  if (!r.ok) return { err: r.err || `HTTP ${r.status}` };
+  const o = readOffer(r.text, r.url, ean);
+  if (!o || o.price == null) return { err: 'no price on the page' };
+  const promo = readPromo(pageText(r.text), o.price);
+  return { url: cleanUrl(r.url), name: o.name, ean: o.ean, price: o.price, promoPrice: promo?.promoPrice ?? undefined, promoCode: promo?.promoCode, avail: o.avail };
+}
+async function findPlaneo(shop, ean, ours) {
+  for (const q of [ean, ours.replace(/^oppo\s+/i, 'OPPO ')].filter(Boolean)) {
+    const s = await getText(`${shopHome(shop)}/vyhledavani$a1013-search?query=${encodeURIComponent(q)}`, shop);
+    if (looksBlocked(s)) throw new Error(`Planeo refused the search (HTTP ${s.status})`);
+    if (!s.ok) continue;
+    const links = hrefs(s.text, s.url, shop).filter((u) => /oppo/i.test(u) && !/vyhledavani|\/kosik|\/prihlaseni|#/.test(u)).slice(0, 4);
+    for (const u of links) {
+      const r = await readPlaneo(shop, u, ean);
+      if (r.ean === ean) return r;
+      await sleep(500);
+    }
+  }
+  return null;
+}
+async function syncPlaneo(st, eans, names) {
+  const shop = shopById('planeo');
+  const items = [];
+  for (const ean of eans) {
+    const link = st.links?.[`planeo|${ean}`];
+    if (link?.none) continue;
+    const ours = names.get(ean) || '';
+    try {
+      const r = link?.url ? await readPlaneo(shop, link.url, ean) : await findPlaneo(shop, ean, ours);
+      if (!r) continue;
+      if (r.err) { items.push({ ean, url: link?.url, err: r.err }); log(`Planeo: ${ours || ean}: ${r.err}`); continue; }
+      items.push({ ean, ...r });
+      log(`Planeo: ${r.name} ${r.price} Kč${r.promoCode ? ` (${r.promoPrice} with ${r.promoCode})` : ''}, ${r.avail || '?'}`);
+    } catch (e) {
+      log(`Planeo: ${e.message}`);
+      if (/refused/.test(e.message)) break;
+    }
+    await sleep(700);
+  }
+  return items;
+}
+
+/* ---------- run ---------- */
+async function main() {
+  if (!SITE) throw new Error(`Set SITE, DASHBOARD_PASSWORD and UPLOAD_PASSWORD (environment or ${ENV_FILE}).`);
+  const cookie = await login();
+  const st = await api(cookie);
+  let eans = [...new Set((st.watch?.length ? st.watch : (st.products || []).map((p) => p.ean)).filter((e) => /^\d{8,14}$/.test(e)))];
+  if (LIMIT) eans = eans.slice(0, LIMIT);
+  const names = new Map((st.products || []).map((p) => [p.ean, p.name]));
+  log(`${eans.length} products to check on ${SITE}`);
+  for (const [id, fn] of [['alza', syncAlza], ['planeo', syncPlaneo]]) {
+    if (ONLY && ONLY !== id) continue;
+    if (id === 'alza' && !ALZA_ON) { log('alza: off (set ALZA_MCP=1 to read Alza through alza-mcp-community)'); continue; }
+    let items = [];
+    try { items = await fn(st, eans, names); }
+    catch (e) { log(`${id}: stopped: ${e.message}`); continue; }
+    const ok = items.filter((i) => !i.err).length;
+    if (DRY) { log(`${id}: ${ok} prices (dry run, nothing sent)`); continue; }
+    if (!items.length) { log(`${id}: nothing to send`); continue; }
+    const r = await api(cookie, { op: 'ingest', shop: id, items, agent: `shop-sync on ${hostname()}` });
+    log(`${id}: sent ${items.length}, saved ${r.saved}`);
+  }
+}
+main().catch((e) => { console.error(e.message || e); process.exit(1); });
