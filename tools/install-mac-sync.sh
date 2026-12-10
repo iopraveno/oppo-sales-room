@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets up the daily shop sync (Alza + Planeo prices) on this Mac.
+# Sets up the daily shop sync (Alza prices) on this Mac.
 # Run from the repository folder:  bash tools/install-mac-sync.sh
 # It asks for the dashboard address and passwords, saves them to ~/.oppo-sales-room/sync.env (readable only
 # by you), and adds a launchd job that runs tools/shop-sync.mjs every morning at 6:40. If the Mac is asleep
@@ -55,19 +55,6 @@ if [[ "$A" =~ ^[Yy] ]]; then
 else
   setopt ALZA_MCP 0
 fi
-read -r -p "Read Planeo through a browser on this Mac? [$(cur PLANEO)] " B; B="${B:-$(cur PLANEO)}"
-if [[ "$B" =~ ^[Yy] ]]; then
-  setopt PLANEO 1
-  echo "Installing the browser helper (playwright-core) into $REPO ..."
-  (cd "$REPO" && npm install --no-save --no-audit --no-fund --silent playwright-core@1)
-  if [[ ! -d "/Applications/Google Chrome.app" ]]; then
-    echo "Google Chrome isn't installed; downloading Playwright's Chromium (~150 MB) ..."
-    (cd "$REPO" && npx -y playwright@1 install chromium)
-  fi
-else
-  setopt PLANEO 0
-fi
-
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
