@@ -29,6 +29,8 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
 body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.035;
   background-image:linear-gradient(var(--line-2) 1px,transparent 1px),linear-gradient(90deg,var(--line-2) 1px,transparent 1px);
   background-size:56px 56px;mask-image:radial-gradient(ellipse at 50% 0%,#000 30%,transparent 75%)}
+/* phones in landscape: no automatic text enlargement (iOS Safari does it on rotation and the layout falls apart) */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 a{color:inherit}
 .num,.tnum{font-variant-numeric:tabular-nums}
 
