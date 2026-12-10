@@ -6,19 +6,17 @@
 //   POST /api/pricewatch {op:'links', items}    -> add links paired in the dashboard
 //   POST /api/pricewatch {op:'dismiss', shop, url}  -> forget a found page that isn't ours
 //   POST /api/pricewatch {op:'eol', key, on}    -> mark a model family ('family:reno15') or a product as end of life
-//   POST /api/pricewatch {op:'products', items, watch, models, hash}  -> the EANs we sell (pages are paired by EAN), the ones to
-//        watch, and the products on the Prices tab (model + storage) to look up on Zboží.cz
-//   POST /api/pricewatch {op:'zlink', key, url}  -> the Zboží.cz page of one product, pasted by hand
+//   POST /api/pricewatch {op:'products', items, watch, hash}  -> the EANs we sell (pages are paired by EAN) and the ones to watch
 //   POST /api/pricewatch {op:'reset', shop | 'all'}  -> start a shop (or every shop) over: forget its links, prices and searches
 // Used, refurbished and unpacked goods (Mobil Pohotovost's …-b-pouzity-…, …-zanovni-…) are never compared: such pages
 // are unpaired as soon as they are recognised and remembered, so they are not found or paired again.
-// Shops that can't be read directly (Alza) and products without a link get their offer from Zboží.cz.
+// Alza can't be read from the server: its prices come from the shop sync on a computer.
 //   POST /api/pricewatch {op:'ingest', shop, items}  -> prices read on someone's computer (tools/shop-sync.mjs: Alza via
-//        alza-mcp-community, Planeo by plain reading); needs the upload password like publishing data
+//        alza-mcp-community); needs the upload password like publishing data
 //   GET  with "Authorization: Bearer <CRON_SECRET>" -> the daily run (Vercel cron)
 import { storeReady, readBytes, writeBytes } from '../lib/runrates-store.js';
 import { refresh as refreshStore, readSaved as readStore, seed as storeSeed } from '../lib/oppo-prices-store.js';
-import { SHOPS, OPPO, ZBOZI, HEUREKA, shopById, ownsUrl, discoverShop, checkPages, zboziProduct, heurekaProduct, pool, usedReason } from '../lib/pricewatch.js';
+import { SHOPS, OPPO, shopById, ownsUrl, discoverShop, checkPages, usedReason } from '../lib/pricewatch.js';
 import { isCron } from './prices.js';
 import { safeEqual } from '../lib/auth.js';
 
@@ -29,7 +27,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
 
-const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], models: [], productsHash: '', zr: {}, zlinks: {}, compAt: null, eol: ['family:reno15'], seen: {}, ignored: {}, used: {}, rot: 0, running: null });
+const blank = () => ({ v: 1, checkedAt: null, shops: {}, links: {}, latest: {}, history: {}, eshop: {}, candidates: {}, products: [], watch: [], productsHash: '', eol: ['family:reno15'], seen: {}, ignored: {}, used: {}, rot: 0, running: null });
 async function load() {
   const b = await readBytes(FILE);
   if (!b) return blank();
@@ -38,6 +36,18 @@ async function load() {
 const save = (st) => writeBytes(FILE, Buffer.from(JSON.stringify(st)), 'application/json');
 // Long runs fetch first and write after; re-reading right before the write keeps links someone added meanwhile.
 async function mutate(fn) { const st = await load(); scrub(st); const r = await fn(st); await save(st); return r ?? st; }
+
+// Shops and sources that are no longer checked (Planeo; the comparison sites Zboží.cz and Heureka.cz): their data goes.
+const OLD_SHOPS = ['planeo'];
+const OLD_KEYS = ['zr', 'zlinks', 'models', 'comp', 'compx', 'compAt'];
+function gone(st) {
+  let n = 0;
+  for (const k of OLD_KEYS) if (k in st) { delete st[k]; n++; }
+  for (const id of ['zbozi', 'cmp', ...OLD_SHOPS]) if (st.shops?.[id]) { delete st.shops[id]; n++; }
+  for (const map of [st.links, st.latest, st.history]) for (const k of Object.keys(map || {})) if (k.startsWith('z|') || OLD_SHOPS.includes(k.split('|')[0])) { delete map[k]; n++; }
+  for (const map of [st.candidates, st.seen, st.ignored, st.used]) for (const id of OLD_SHOPS) if (map?.[id]) { delete map[id]; n++; }
+  return n;
+}
 
 /* ---------- used goods ---------- */
 // st.used[shop][url] = {why, name, at}: pages that sell used, refurbished or unpacked goods
@@ -60,7 +70,7 @@ function dropUsed(st, key, why, at) {
 }
 // links and found pages whose link or name already says used (…-b-pouzity-…, "rozbaleno"): out, without reading them
 function scrub(st, at = new Date().toISOString()) {
-  let n = 0;
+  let n = gone(st);
   st.used = st.used || {};
   for (const [key, l] of Object.entries(st.links || {})) {
     if (!l?.url) continue;
@@ -78,7 +88,7 @@ function scrub(st, at = new Date().toISOString()) {
 function publicState(st, extra = {}) {
   const { seen, ignored, used, ...rest } = st;
   const usedN = Object.fromEntries(Object.entries(used || {}).map(([k, m]) => [k, Object.keys(m || {}).length]));
-  return { ...rest, usedN, zboziOn: ZBOZI_ON, compSite: SITE ? { id: SITE.id, name: SITE.name } : null, shopList: [...SHOPS, OPPO, ZBOZI].map(({ id, name, partner, domain }) => ({ id, name, partner, domain })), ...extra };
+  return { ...rest, usedN, shopList: [...SHOPS, OPPO].map(({ id, name, partner, domain }) => ({ id, name, partner, domain })), ...extra };
 }
 
 function record(st, key, r, at) {
@@ -200,84 +210,6 @@ async function runDiscover(shop, { deadline, by = '' }) {
   });
 }
 
-// A comparison site fills the gaps (Planeo, Alza when the shop sync is off): every product on the Prices tab (model +
-// storage) once a day. Its page is the one pasted in the dashboard, the one found before, or found by its page name;
-// the sites are never searched (robots.txt).
-// Heureka.cz by default (HEUREKA_READ=0 turns it off). Zboží.cz does not allow taking data from its database without
-// Seznam's written consent and sends the server to a Seznam login; ZBOZI_READ=1 uses it instead once there is consent.
-const ZBOZI_ON = process.env.ZBOZI_READ === '1';
-const SITE = ZBOZI_ON ? ZBOZI : process.env.HEUREKA_READ === '0' ? null : HEUREKA;
-const onSite = (u) => !!(u && SITE && ownsUrl(SITE, u));
-const COMP_FRESH = 20 * 3600e3;
-const NONE_RETRY = 3 * 864e5;
-const zModels = (st) => (st.models || []).filter((m) => m?.key && m.model);
-async function zRead(st0, m) {
-  const pasted = onSite(st0.zlinks?.[m.key]) ? st0.zlinks[m.key] : null;
-  const prev = st0.zr?.[m.key];
-  const known = !pasted && prev?.site === SITE.id && prev.url && !prev.none ? prev.url : null;
-  const args = { model: m.model, rom: m.rom || null, type: m.type, names: m.names || [], url: pasted, known };
-  return { ...(await (SITE.id === 'heureka' ? heurekaProduct(args) : zboziProduct(args))), pasted: pasted || undefined, site: SITE.id };
-}
-function zSave(st, res, at) {
-  st.zr = st.zr || {};
-  for (const [k, r] of Object.entries(res)) {
-    const cur = st.zr[k];
-    st.zr[k] = r.err && cur?.offers?.length && !r.gone ? { ...cur, err: r.err, tried: at } : { ...r, at: r.err ? cur?.at : at, tried: at };
-    // price history of the shops' offers on the comparison site, so Alza and Planeo get a history too
-    for (const o of r.offers || []) if (o.shop) pushHist(st, `z|${o.shop}|${k}`, o.price, o.avail, at.slice(0, 10));
-  }
-}
-async function runCompare({ deadline, force = false }) {
-  if (!SITE) {
-    // nothing is read; offers read earlier are dropped so no old price is shown
-    const st = await mutate((s) => { if (s.zr && Object.keys(s.zr).length) s.zr = {}; delete s.comp; delete s.compx; s.shops.cmp = { status: 'off' }; s.running = null; });
-    return { st, left: 0, done: 0 };
-  }
-  const st0 = await load();
-  const models = zModels(st0);
-  const zr = st0.zr || {};
-  const tried = (k) => Date.parse(zr[k]?.tried || 0) || 0;
-  const pastedOf = (k) => (onSite(st0.zlinks?.[k]) ? st0.zlinks[k] : undefined);
-  const due = (m) => force || zr[m.key]?.site !== SITE.id || pastedOf(m.key) !== zr[m.key]?.pasted || Date.now() - tried(m.key) > (zr[m.key]?.none ? NONE_RETRY : COMP_FRESH);
-  // a site that turned the server away is asked again after a week, not every day (Start over asks at once)
-  const cmp = st0.shops?.cmp;
-  if (!force && cmp?.site === SITE.id && cmp.status === 'blocked' && Date.now() - (Date.parse(cmp.checkedAt || 0) || 0) < 7 * 864e5) {
-    const st = await mutate((s) => { s.running = null; });
-    return { st, left: 0, done: 0 };
-  }
-  const todo = models.filter(due).sort((a, b) => tried(a.key) - tried(b.key));
-  const res = {};
-  let blocked = 0;
-  await pool(todo, SITE.id === 'heureka' ? 2 : 3, async (m) => {
-    if (blocked >= 2) return;
-    const r = await zRead(st0, m);
-    if (r.blocked || /consent/.test(r.err || '')) blocked++;
-    res[m.key] = r;
-  }, deadline - 4000);
-  const at = new Date().toISOString();
-  return mutate((st) => {
-    zSave(st, res, at);
-    const keys = new Set(models.map((m) => m.key));
-    for (const k of Object.keys(st.zr)) if (!keys.has(k) && Date.now() - (Date.parse(st.zr[k].tried || 0) || 0) > 7 * 864e5) delete st.zr[k];
-    delete st.comp; delete st.compx; // the old results by EAN (from the search)
-    const okN = Object.values(res).filter((r) => r.offers?.length).length;
-    // why nothing came back, for the shop card
-    const errs = {};
-    for (const r of Object.values(res)) if (r.err) errs[r.err] = (errs[r.err] || 0) + 1;
-    const topErr = Object.entries(errs).sort((x, y) => y[1] - x[1])[0];
-    const noneN = Object.values(res).filter((r) => r.none).length;
-    // results from the other site (Zboží.cz before) are dropped
-    for (const k of Object.keys(st.zr)) if (st.zr[k].site !== SITE.id) delete st.zr[k];
-    const prevS = st.shops.cmp?.site === SITE.id ? st.shops.cmp : {};
-    delete st.shops.zbozi;
-    st.shops.cmp = { ...prevS, site: SITE.id, status: blocked >= 2 ? 'blocked' : okN || !todo.length ? 'ok' : (prevS.status || 'new'), checkedAt: todo.length ? at : prevS.checkedAt, found: Object.values(st.zr).filter((c) => c.offers?.length).length,
-      ...(todo.length ? { lastErr: topErr ? `${topErr[0]} (${topErr[1]}×)` : undefined, lastNone: noneN || undefined, lastOk: okN } : {}) };
-    if (todo.length) st.compAt = at;
-    st.running = null;
-    return { st, left: todo.filter((m) => !res[m.key]).length, done: Object.keys(res).length };
-  });
-}
-
 async function lock(op) {
   return mutate((st) => {
     if (st.running && Date.now() - Date.parse(st.running.at) < 65000) return { busy: st.running };
@@ -301,7 +233,6 @@ export async function GET(request) {
   await lock('daily check');
   try {
     const c = await runCheck({ deadline: deadline - 30000, by: 'daily check' });
-    const z = await runCompare({ deadline: deadline - 12000 });
     let d = null;
     if (Date.now() < deadline - 12000) {
       const st = await load();
@@ -310,7 +241,7 @@ export async function GET(request) {
       d = await runDiscover(shop, { deadline, by: 'daily check' });
       d = { shop: shop.id, found: d.found, added: d.added };
     }
-    return json({ ok: true, checked: c.checked, left: c.left, zbozi: { done: z.done, left: z.left }, discovered: d });
+    return json({ ok: true, checked: c.checked, left: c.left, discovered: d });
   } catch (e) {
     await unlock();
     return json({ error: String(e.message || e) }, 500);
@@ -335,9 +266,8 @@ export async function POST(request) {
     if (l.busy) return json(publicState(await load(), { busy: l.busy }), 409);
     try {
       if (op === 'check') {
-        const r = await runCheck({ deadline: deadline - 22000, by, refresh: !body.continue });
-        const z = await runCompare({ deadline });
-        return json(publicState(z.st, { left: r.left + z.left, checked: r.checked, compared: z.done }));
+        const r = await runCheck({ deadline: deadline - 8000, by, refresh: !body.continue });
+        return json(publicState(r.st, { left: r.left, checked: r.checked }));
       }
       const r = await runDiscover(shop, { deadline: deadline - 12000, by });
       // read the pages that were just paired by name/EAN in earlier runs but never checked
@@ -348,7 +278,7 @@ export async function POST(request) {
   if (op === 'link') {
     const shop = shopById(String(body.shop || ''));
     const ean = String(body.ean || '');
-    if (!shop || shop.id === 'oppo' || shop.id === 'zbozi' || !ID_RE.test(ean)) return json({ error: 'Unknown shop or product.' }, 400);
+    if (!shop || shop.id === 'oppo' || !ID_RE.test(ean)) return json({ error: 'Unknown shop or product.' }, 400);
     const key = `${shop.id}|${ean}`;
     const url = String(body.url || '').trim();
     if (url && !ownsUrl(shop, url)) return json({ error: `That link isn't on ${shop.domain}.` }, 400);
@@ -385,7 +315,7 @@ export async function POST(request) {
         const shop = shopById(String(it?.shop || ''));
         const ean = String(it?.ean || '');
         const url = String(it?.url || '').trim();
-        if (!shop || shop.id === 'oppo' || shop.id === 'zbozi' || !ID_RE.test(ean) || !ownsUrl(shop, url)) continue;
+        if (!shop || shop.id === 'oppo' || !ID_RE.test(ean) || !ownsUrl(shop, url)) continue;
         if (isUsed(st, shop.id, url) || usedReason({ url, name: it.name })) continue;
         const key = `${shop.id}|${ean}`;
         if (st.links[key]) continue;
@@ -403,7 +333,7 @@ export async function POST(request) {
   if (op === 'ingest') {
     if (process.env.UPLOAD_PASSWORD && !safeEqual(request.headers.get('x-upload-key') || '', process.env.UPLOAD_PASSWORD)) return json({ error: 'The upload password is wrong.' }, 403);
     const shop = shopById(String(body.shop || ''));
-    if (!shop || shop.id === 'oppo' || shop.id === 'zbozi') return json({ error: 'Unknown shop.' }, 400);
+    if (!shop || shop.id === 'oppo') return json({ error: 'Unknown shop.' }, 400);
     const items = (Array.isArray(body.items) ? body.items : []).slice(0, 600);
     const at = new Date().toISOString();
     const n = (v) => { const x = Number(v); return Number.isFinite(x) && x >= 20 && x < 500000 ? Math.round(x * 100) / 100 : null; };
@@ -449,35 +379,14 @@ export async function POST(request) {
         const keep = (k) => all && s.links[k]?.src === 'sync';
         for (const k of Object.keys(s.links)) if (k.startsWith(id + '|') && !keep(k)) { delete s.links[k]; gone++; }
         for (const k of Object.keys(s.latest)) if (k.startsWith(id + '|') && !s.links[k]) delete s.latest[k];
-        for (const k of Object.keys(s.history)) if ((k.startsWith(id + '|') && !s.links[k]) || k.startsWith(`z|${id}|`)) delete s.history[k];
+        for (const k of Object.keys(s.history)) if (k.startsWith(id + '|') && !s.links[k]) delete s.history[k];
         delete s.candidates[id]; delete s.seen[id]; delete s.ignored[id];
         const prev = s.shops[id] || {};
         s.shops[id] = { via: prev.via, syncAt: prev.syncAt, syncN: prev.syncN, syncAgent: prev.syncAgent, resetAt: at, resetBy: by || undefined };
       }
-      if (all) { s.zr = {}; delete s.comp; delete s.compx; s.compAt = null; delete s.shops.zbozi; s.shops.cmp = {}; for (const k of Object.keys(s.history)) if (k.startsWith('z|')) delete s.history[k]; }
       s.running = null;
     }); } catch (e) { await unlock(); return json({ error: String(e.message || e) }, 500); }
     return json(publicState(st, { reset: ids, removed: gone }));
-  }
-
-  if (op === 'zlink') {
-    if (!SITE) return json({ error: 'No comparison site is read.' }, 400);
-    // the comparison-site page of one product, pasted by hand ('' goes back to finding it by name)
-    const key = String(body.key || '');
-    const url = String(body.url || '').trim().replace(/#.*$/, '');
-    if (!key || key.length > 160) return json({ error: 'Bad request.' }, 400);
-    let clean = '';
-    try { const u = new URL(url); const v = u.searchParams.get('varianta'); clean = `${u.origin}${u.pathname.replace(/\/?$/, '/')}${SITE.id === 'zbozi' && v ? `?varianta=${v}` : ''}`; } catch { clean = ''; }
-    // product pages only, the tracking parameters dropped: zbozi.cz/vyrobek/<name>/ (?varianta=…) or <category>.heureka.cz/<name>/
-    const okPath = SITE.id === 'zbozi' ? /^https?:\/\/[^/]+(?:\/zbozi)?\/vyrobek\/[a-z0-9-]+\/(?:\?varianta=[a-z0-9-]+)?$/i : /^https?:\/\/(?:(?!www\.)[a-z-]+\.heureka\.cz|[^/]+\/heureka\/[a-z-]+)\/[a-z0-9-]+\/$/i;
-    if (url && (!clean || !onSite(url) || !okPath.test(clean))) return json({ error: SITE.id === 'zbozi' ? 'Paste the link to a product page on zbozi.cz (zbozi.cz/vyrobek/…).' : 'Paste the link to a product page on Heureka.cz (for example mobilni-telefony.heureka.cz/oppo-…/).' }, 400);
-    const st0 = await mutate((s) => { s.zlinks = s.zlinks || {}; if (clean) s.zlinks[key] = clean; else delete s.zlinks[key]; });
-    const m = zModels(st0).find((x) => x.key === key);
-    if (!m) return json(publicState(st0));
-    const r = await zRead(st0, m);
-    const at = new Date().toISOString();
-    const st = await mutate((s) => { zSave(s, { [key]: r }, at); });
-    return json(publicState(st, { result: st.zr[key] }));
   }
 
   if (op === 'eol') {
@@ -502,10 +411,7 @@ export async function POST(request) {
     const items = (Array.isArray(body.items) ? body.items : []).filter((p) => EAN_RE.test(String(p?.ean || ''))).slice(0, 1000)
       .map((p) => ({ ean: String(p.ean), name: String(p.name || '').slice(0, 120) }));
     const watch = (Array.isArray(body.watch) ? body.watch : []).map(String).filter((e) => EAN_RE.test(e)).slice(0, 400);
-    // the products on the Prices tab (model name and storage), looked up on Zboží.cz
-    const models = (Array.isArray(body.models) ? body.models : []).filter((m) => m && typeof m.key === 'string' && m.key.length <= 160 && typeof m.model === 'string').slice(0, 300)
-      .map((m) => ({ key: m.key, model: m.model.slice(0, 100), rom: Number.isFinite(+m.rom) && +m.rom > 0 ? +m.rom : null, type: String(m.type || '').slice(0, 12), names: (Array.isArray(m.names) ? m.names : []).filter((n) => typeof n === 'string').slice(0, 4).map((n) => n.slice(0, 120)) }));
-    const st = await mutate((s) => { s.products = items; s.watch = watch; if (Array.isArray(body.models)) s.models = models; s.productsHash = String(body.hash || '').slice(0, 64); });
+    const st = await mutate((s) => { s.products = items; s.watch = watch; s.productsHash = String(body.hash || '').slice(0, 64); });
     return json(publicState(st));
   }
 
