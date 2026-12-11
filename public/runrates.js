@@ -950,8 +950,16 @@ async function loadPW(){try{const r=await fetch('/api/pricewatch',{cache:'no-sto
   if(S.pw.st){await pwSyncProducts().catch(()=>{});await pwAutoPair().catch(()=>{})}
   pwBadge();if(S.tab==='prices')renderPW();whPush()}
 // The warehouse page values stock at these prices; it can't open the sales data itself, so we send them over.
-async function whPush(){if(!S.products.size)return;const m={};
-  for(const p of S.products.values()){if(p.unmatched||!/^\d{6,14}$/.test(p.ean||''))continue;const ref=pwRef({eans:[p.ean]});const v=ref?(ref.price??ref.rrp):null;if(v==null||!(v>0))continue;m[p.ean]={p:v,k:ref.kind==='rrp'?'rrp':'eshop',n:p.display||p.name||''}}
+// Same price as the Prices tab shows for the model (OPPO e-shop price, RRP only where the e-shop has none),
+// for every EAN of that model, and for warehouse items we don't know by EAN, the same model found by name.
+async function whPush(){if(!S.products.size)return;const rows=pwRows();const byEan=new Map(),byKey=new Map();
+  for(const r of rows){if(!r.ref)continue;for(const e of r.eans)byEan.set(e,r);if(!byKey.has(r.key))byKey.set(r.key,r)}
+  const val=r=>{const f=r.ref,v=f.price??f.rrp;return v>0?{p:v,k:f.kind==='rrp'?'rrp':'eshop',n:r.name||''}:null};
+  const m={};for(const [e,r] of byEan){if(!/^\d{6,14}$/.test(e))continue;const v=val(r);if(v)m[e]=v}
+  try{const w=await (await fetch('/api/warehouse',{cache:'no-store'})).json();
+    for(const a of w.accounts||[])for(const it of a.items||[]){const e=String(it.ean||'');if(!/^\d{6,14}$/.test(e)||m[e])continue;
+      const nm=String(it.name||'').replace(/(\S)\+(?=\S)/g,'$1 ');const type=guessType(nm);const rom=type==='Phone'||type==='Tablet'?pwRom(nm):null;
+      const r=byKey.get(`${pwSig(nm)}|${rom||''}|${type}`);const v=r&&val(r);if(v)m[e]=v}}catch(e){}
   if(!Object.keys(m).length)return;const h=hashStr(JSON.stringify(m));const last=load('whp',null);if(last&&last.h===h&&Date.now()-last.t<12*36e5)return;
   try{const r=await fetch('/api/warehouse',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'prices',prices:m})});if(r.ok)store('whp',{h,t:Date.now()})}catch(e){}}
 const hashStr=s=>{let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)};

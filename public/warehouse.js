@@ -22,6 +22,17 @@ const W = {
 
 function toast(t, ms = 3800) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => { el.style.display = 'none'; }, ms); }
 
+// Depoto names, readable: no "OPPO", no model codes and region marks, storage always as 12GB/512GB,
+// and names that came URL-encoded (Find+X10+Glow+Coral) with their spaces back
+function cleanName(s) {
+  let n = String(s || '').trim();
+  if (/%[0-9a-f]{2}/i.test(n)) { try { n = decodeURIComponent(n.replace(/\+/g, ' ')); } catch (e) {} }
+  n = n.replace(/(\S)\+(?=\S)/g, '$1 ');
+  n = n.replace(/^OPPO\s+/i, '').replace(/\bCPH\d{4}\b/gi, '').replace(/\b(?:Europe|EUUN|OEU|EU|EEA)\b/g, '');
+  n = n.replace(/\b(\d+)\s*GB\s*(?:\+|\/|\s)\s*(\d+)\s*(GB|TB)\b/gi, (m, a, b, u) => { a = +a; b = +b; u = u.toUpperCase(); if (u === 'GB' && a > b) [a, b] = [b, a]; return `${a}GB/${b}${u}`; });
+  return n.replace(/\s{2,}/g, ' ').trim();
+}
+
 function typeOf(name) {
   const n = norm(name);
   if (/\bwatch\b|\bband\b/.test(n)) return 'Watch';
@@ -66,9 +77,9 @@ function rows() {
   }
   const out = [...by.values()];
   for (const r of out) {
-    r.name = (r.label || r.names.b2c || r.names.b2b || r.ean || r.code).replace(/^OPPO\s+/i, '');
-    r.alt = Object.values(r.names).filter((n) => n && n.replace(/^OPPO\s+/i, '') !== r.name);
-    r.type = typeOf([r.label, r.names.b2c, r.names.b2b].filter(Boolean).join(' '));
+    r.name = cleanName(r.names.b2c) || cleanName(r.names.b2b) || cleanName(r.label) || r.ean || r.code;
+    r.alt = [...new Set(Object.values(r.names).map(cleanName))].filter((n) => n && n !== r.name);
+    r.type = typeOf([r.name, ...r.alt].join(' '));
   }
   return out;
 }
