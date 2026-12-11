@@ -67,7 +67,8 @@ function rows() {
       r.names[a.id] = it.name;
       if (!r.code && it.code) r.code = it.code;
       if (it.label && !r.label) r.label = it.label;
-      if (it.price != null && (r.price == null || (r.src === 'rrp' && it.src === 'eshop'))) { r.price = it.price; r.src = it.src; }
+      const rank = { manual: 3, eshop: 2, rrp: 1 };
+      if (it.price != null && (r.price == null || (rank[it.src] || 0) > (rank[r.src] || 0))) { r.price = it.price; r.src = it.src; }
       for (const d of it.depots || []) {
         if (d.name) r.depots.add(d.name);
         if (W.f.depot && d.name !== W.f.depot) continue;
@@ -132,7 +133,7 @@ function render() {
     ['All pieces ' + word, fmt(sum.b2c + sum.b2b), `${fmt(items)} items in stock${W.f.depot ? ' · ' + esc(W.f.depot) : ''}`],
     ['B2C', fmt(sum.b2c), `${fmt(cnt.b2c)} items in stock`],
     ['B2B', fmt(sum.b2b), `${fmt(cnt.b2b)} items in stock`],
-    ['Retail value, approx.', value || !noPrice ? czkShort(value) : '–', !st.pricesAt && noPrice ? (st.role === 'sales' ? 'No prices yet: open the sales room once and come back' : 'No prices yet: someone from sales needs to open the sales room once') : noPrice ? `${fmt(noPrice)} pieces have no price` : 'at OPPO e-shop prices incl. VAT'],
+    ['Retail value, approx.', value || !noPrice ? czkShort(value) : '–', !st.pricesAt && noPrice ? (st.role === 'sales' ? 'No prices yet: open the sales room once and come back' : 'No prices yet: someone from sales needs to open the sales room once') : noPrice ? `${fmt(noPrice)} pieces have no price, set it in the table` : 'at OPPO e-shop prices incl. VAT'],
   ].map(([l, v, n]) => `<div class="kpi"><div class="k-label">${l}</div><div class="k-val">${v}</div><div class="k-note">${n}</div></div>`).join('');
 
   // where the stock comes from
@@ -174,12 +175,37 @@ function render() {
     const title = r.alt.length ? ` title="${esc(r.alt.join(' | '))}"` : '';
     return `<tr><td class="nm"${title}>${esc(r.name)}<small>${esc(sub)}</small></td><td class="opt">${esc(TYPES.find((x) => x[0] === r.type)?.[1] || '')}</td>` +
       (showB2c ? cell(r.q.b2c) : '') + (showB2b ? cell(r.q.b2b) : '') + `<td class="r"><b>${fmt(t)}</b></td>` +
-      `<td class="r opt">${r.price != null ? czk(r.price) + (r.src === 'rrp' ? '<span class="tag">RRP</span>' : '') : '<span style="color:var(--faint)">–</span>'}</td><td class="r">${val != null ? czk(val) : '–'}</td></tr>`;
+      `<td class="r pc" data-key="${esc(r.key)}" data-p="${r.src === 'manual' ? r.price : ''}">${r.price != null ? `<button class="pe" data-setp="1" title="${r.src === 'manual' ? 'Price typed in here. Click to change; clear it to use the e-shop price again.' : 'Click to type in a different price'}">${czk(r.price)}</button>` + (r.src === 'rrp' ? '<span class="tag">RRP</span>' : r.src === 'manual' ? '<span class="tag">manual</span>' : '') : `<button class="btn sm ghost" data-setp="1">Set price</button>`}</td><td class="r">${val != null ? czk(val) : '–'}</td></tr>`;
   }).join('');
-  $('#tblWrap').innerHTML = v.length ? `<table class="tbl"><thead><tr>${th('name', 'Item')}<th class="opt">Type</th>${showB2c ? th('b2c', 'B2C', 'r') : ''}${showB2b ? th('b2b', 'B2B', 'r') : ''}${th('total', 'Total', 'r')}${th('price', 'Retail price', 'r opt')}${th('value', 'Retail value', 'r')}</tr></thead>` +
-    `<tbody>${body}</tbody><tfoot><tr><td>Total of ${fmt(v.length)} item${v.length === 1 ? '' : 's'} shown${tNo ? `<small>${fmt(tNo)} pieces without a price</small>` : ''}</td><td class="opt"></td>${showB2c ? `<td class="r">${fmt(tB2c)}</td>` : ''}${showB2b ? `<td class="r">${fmt(tB2b)}</td>` : ''}<td class="r">${fmt(tAll)}</td><td class="opt"></td><td class="r">${czk(tVal)}</td></tr></tfoot></table>`
+  $('#tblWrap').innerHTML = v.length ? `<table class="tbl"><thead><tr>${th('name', 'Item')}<th class="opt">Type</th>${showB2c ? th('b2c', 'B2C', 'r') : ''}${showB2b ? th('b2b', 'B2B', 'r') : ''}${th('total', 'Total', 'r')}${th('price', 'Retail price', 'r')}${th('value', 'Retail value', 'r')}</tr></thead>` +
+    `<tbody>${body}</tbody><tfoot><tr><td>Total of ${fmt(v.length)} item${v.length === 1 ? '' : 's'} shown${tNo ? `<small>${fmt(tNo)} pieces without a price</small>` : ''}</td><td class="opt"></td>${showB2c ? `<td class="r">${fmt(tB2c)}</td>` : ''}${showB2b ? `<td class="r">${fmt(tB2b)}</td>` : ''}<td class="r">${fmt(tAll)}</td><td></td><td class="r">${czk(tVal)}</td></tr></tfoot></table>`
     : `<div class="empty">Nothing matches the filters.</div>`;
   $('#footL').textContent = st.pricesAt ? `Prices from the sales room ${when(st.pricesAt)} (${fmt(st.pricesN)} products)` : 'No prices from the sales room yet';
+}
+
+/* ---------- prices typed in ---------- */
+function editPrice(td) {
+  if (td.querySelector('input')) return;
+  const r = (W.view || []).find((x) => x.key === td.dataset.key);
+  const keep = td.innerHTML;
+  td.innerHTML = `<input class="pin" type="text" inputmode="numeric" placeholder="CZK" value="${r?.price != null ? r.price : ''}" aria-label="Retail price in CZK">`;
+  const inp = td.querySelector('input');
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true;
+    const v = inp.value.replace(/[^\d]/g, '');
+    const before = r?.price != null ? String(r.price) : '';
+    if (!save || v === before) { td.innerHTML = keep; return; }
+    // clearing a price typed in before brings the automatic price back; clearing an automatic one does nothing
+    if (!v && !td.dataset.p) { td.innerHTML = keep; return; }
+    inp.disabled = true;
+    try { await api({ op: 'price', key: td.dataset.key, price: v || null }); toast(v ? `Price set: ${czk(+v)}` : 'Typed-in price removed'); }
+    catch (e) { toast(String(e.message || e), 6000); }
+    render();
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
 }
 
 /* ---------- import ---------- */
@@ -243,7 +269,7 @@ async function exportXlsx() {
     const v = W.view || [];
     const showB2c = accOn('b2c'), showB2b = accOn('b2b');
     const head = ['Item', 'EAN', 'Code', 'Type', ...(showB2c ? ['B2C'] : []), ...(showB2b ? ['B2B'] : []), 'Total', 'Retail price (CZK)', 'Price source', 'Retail value (CZK)'];
-    const data = v.map((r) => { const t = total(r); return [r.name, r.ean, r.code, TYPES.find((x) => x[0] === r.type)?.[1] || '', ...(showB2c ? [r.q.b2c] : []), ...(showB2b ? [r.q.b2b] : []), t, r.price ?? '', r.price == null ? '' : r.src === 'rrp' ? 'RRP' : 'OPPO e-shop', r.price != null ? r.price * Math.max(0, t) : '']; });
+    const data = v.map((r) => { const t = total(r); return [r.name, r.ean, r.code, TYPES.find((x) => x[0] === r.type)?.[1] || '', ...(showB2c ? [r.q.b2c] : []), ...(showB2b ? [r.q.b2b] : []), t, r.price ?? '', r.price == null ? '' : r.src === 'rrp' ? 'RRP' : r.src === 'manual' ? 'Typed in' : 'OPPO e-shop', r.price != null ? r.price * Math.max(0, t) : '']; });
     const n = head.length, totRow = new Array(n).fill('');
     totRow[0] = 'Total';
     for (let c = 4; c < n; c++) if (!['Retail price (CZK)', 'Price source'].includes(head[c])) totRow[c] = data.reduce((s, r) => s + (+r[c] || 0), 0);
@@ -271,6 +297,7 @@ async function sync(quiet) {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button,th[data-sort]');
   if (!b) return;
+  if (b.dataset.setp) return editPrice(b.closest('td'));
   if (b.id === 'sync') return sync(false);
   if (b.id === 'export') return exportXlsx();
   if (b.dataset.imp) { const f = $('#file'); f.dataset.acc = b.dataset.imp; f.value = ''; return f.click(); }

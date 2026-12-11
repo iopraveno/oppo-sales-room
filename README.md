@@ -107,6 +107,8 @@ Where the stock comes from:
 
 Retail value = pieces × the same OPPO e-shop price incl. VAT that the Prices tab shows for the model (the price checker's daily e-shop reading, then the oppo.com store price); only where the e-shop has no price, the Standard RRP from the promotion plan, marked "RRP". Opening the sales room sends those prices to the warehouse (`runrates/warehouse.json`) for every EAN of each model, and finds warehouse items it doesn't know by EAN by their name (model, storage, type). They stay current as long as someone opens the dashboard now and then. Items with no price are counted in the cards.
 
+Some products have no e-shop price at all: the OPPO e-shop lists only the base version of a phone (Find X10 at the 12GB/256GB price; the 512GB price loads only through the store's internal API, which isn't used), and some products aren't sold there (Watch S Air). Where the promotion plan has no Standard RRP either, click **Set price** in the table and type the price in; it's marked "manual", wins over the automatic price and stays until it's cleared (empty the field). Both passwords can do this.
+
 Names come from Depoto, tidied up: no "OPPO", no model codes (CPH…) and region marks (EU, OEU, Europe), storage always written as 12GB/512GB.
 
 ## Updating the launch tracker (`/launch`)
