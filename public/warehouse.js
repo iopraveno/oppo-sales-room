@@ -132,7 +132,7 @@ function render() {
     ['All pieces ' + word, fmt(sum.b2c + sum.b2b), `${fmt(items)} items in stock${W.f.depot ? ' · ' + esc(W.f.depot) : ''}`],
     ['B2C', fmt(sum.b2c), `${fmt(cnt.b2c)} items in stock`],
     ['B2B', fmt(sum.b2b), `${fmt(cnt.b2b)} items in stock`],
-    ['Retail value, approx.', czkShort(value), noPrice ? `${fmt(noPrice)} pieces have no price` : 'at OPPO e-shop prices incl. VAT'],
+    ['Retail value, approx.', value || !noPrice ? czkShort(value) : '–', !st.pricesAt && noPrice ? (st.role === 'sales' ? 'No prices yet: open the sales room once and come back' : 'No prices yet: someone from sales needs to open the sales room once') : noPrice ? `${fmt(noPrice)} pieces have no price` : 'at OPPO e-shop prices incl. VAT'],
   ].map(([l, v, n]) => `<div class="kpi"><div class="k-label">${l}</div><div class="k-val">${v}</div><div class="k-note">${n}</div></div>`).join('');
 
   // where the stock comes from
@@ -179,7 +179,7 @@ function render() {
   $('#tblWrap').innerHTML = v.length ? `<table class="tbl"><thead><tr>${th('name', 'Item')}<th class="opt">Type</th>${showB2c ? th('b2c', 'B2C', 'r') : ''}${showB2b ? th('b2b', 'B2B', 'r') : ''}${th('total', 'Total', 'r')}${th('price', 'Retail price', 'r opt')}${th('value', 'Retail value', 'r')}</tr></thead>` +
     `<tbody>${body}</tbody><tfoot><tr><td>Total of ${fmt(v.length)} item${v.length === 1 ? '' : 's'} shown${tNo ? `<small>${fmt(tNo)} pieces without a price</small>` : ''}</td><td class="opt"></td>${showB2c ? `<td class="r">${fmt(tB2c)}</td>` : ''}${showB2b ? `<td class="r">${fmt(tB2b)}</td>` : ''}<td class="r">${fmt(tAll)}</td><td class="opt"></td><td class="r">${czk(tVal)}</td></tr></tfoot></table>`
     : `<div class="empty">Nothing matches the filters.</div>`;
-  $('#footL').textContent = st.pricesAt ? `Prices from the sales room ${when(st.pricesAt)}` : '';
+  $('#footL').textContent = st.pricesAt ? `Prices from the sales room ${when(st.pricesAt)} (${fmt(st.pricesN)} products)` : 'No prices from the sales room yet';
 }
 
 /* ---------- import ---------- */

@@ -63,7 +63,7 @@ async function publicState(role) {
     const items = (a.items || []).map((it) => ({ ...it, ...(priceOf(it, eshop, pushed, byName) || {}) }));
     return { id, name, api: Boolean(accountConfig(id)), items, at: a.at || null, source: a.source || null, file: a.file || null, error: a.error || null, errorAt: a.errorAt || null };
   });
-  return { accounts, pricesAt: st.pricesAt || null, eshopAt: pw.checkedAt || null, role };
+  return { accounts, pricesAt: st.pricesAt || null, pricesHash: st.pricesHash || null, pricesN: Object.keys(pushed).length, eshopAt: pw.checkedAt || null, role };
 }
 
 async function sync() {
@@ -144,7 +144,7 @@ export async function POST(request) {
       prices[ean] = { p: Math.round(p), k: v.k === 'rrp' ? 'rrp' : 'eshop', n: String(v.n || '').slice(0, 120) };
     }
     if (!Object.keys(prices).length) return json({ ok: false, error: 'No prices' }, 400);
-    await mutate((st) => { st.prices = prices; st.pricesAt = new Date().toISOString(); });
+    await mutate((st) => { st.prices = prices; st.pricesAt = new Date().toISOString(); st.pricesHash = String(body.hash || '').slice(0, 20); });
     return json({ ok: true, n: Object.keys(prices).length });
   }
   return json({ error: 'Unknown op' }, 400);

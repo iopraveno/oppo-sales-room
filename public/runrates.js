@@ -948,20 +948,29 @@ async function pwPost(body){
   S.pw.st=j;return j}
 async function loadPW(){try{const r=await fetch('/api/pricewatch',{cache:'no-store'});const j=await r.json().catch(()=>({}));if(r.ok){S.pw.st=j;S.pw.err=''}else S.pw.err=j.error||('HTTP '+r.status)}catch(e){S.pw.err='The price checker could not be loaded.'}
   if(S.pw.st){await pwSyncProducts().catch(()=>{});await pwAutoPair().catch(()=>{})}
-  pwBadge();if(S.tab==='prices')renderPW();whPush()}
+  pwBadge();if(S.tab==='prices')renderPW();whSend()}
 // The warehouse page values stock at these prices; it can't open the sales data itself, so we send them over.
 // Same price as the Prices tab shows for the model (OPPO e-shop price, RRP only where the e-shop has none),
 // for every EAN of that model, and for warehouse items we don't know by EAN, the same model found by name.
-async function whPush(){if(!S.products.size)return;const rows=pwRows();const byEan=new Map(),byKey=new Map();
+// Sent as soon as the data is loaded, again once the price checker has loaded, and before opening the warehouse.
+let whW=null;const whItems=()=>whW||(whW=fetch('/api/warehouse',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null));
+let whQ=Promise.resolve();const whSend=()=>(whQ=whQ.then(whPush).catch(()=>{}));
+function whPrices(w){const rows=pwRows();const byEan=new Map(),byKey=new Map();
   for(const r of rows){if(!r.ref)continue;for(const e of r.eans)byEan.set(e,r);if(!byKey.has(r.key))byKey.set(r.key,r)}
-  const val=r=>{const f=r.ref,v=f.price??f.rrp;return v>0?{p:v,k:f.kind==='rrp'?'rrp':'eshop',n:r.name||''}:null};
-  const m={};for(const [e,r] of byEan){if(!/^\d{6,14}$/.test(e))continue;const v=val(r);if(v)m[e]=v}
-  try{const w=await (await fetch('/api/warehouse',{cache:'no-store'})).json();
-    for(const a of w.accounts||[])for(const it of a.items||[]){const e=String(it.ean||'');if(!/^\d{6,14}$/.test(e)||m[e])continue;
-      const nm=String(it.name||'').replace(/(\S)\+(?=\S)/g,'$1 ');const type=guessType(nm);const rom=type==='Phone'||type==='Tablet'?pwRom(nm):null;
-      const r=byKey.get(`${pwSig(nm)}|${rom||''}|${type}`);const v=r&&val(r);if(v)m[e]=v}}catch(e){}
-  if(!Object.keys(m).length)return;const h=hashStr(JSON.stringify(m));const last=load('whp',null);if(last&&last.h===h&&Date.now()-last.t<12*36e5)return;
-  try{const r=await fetch('/api/warehouse',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'prices',prices:m})});if(r.ok)store('whp',{h,t:Date.now()})}catch(e){}}
+  const val=(f,n)=>{const v=f&&(f.price??f.rrp);return v>0?{p:Math.round(v),k:f.kind==='rrp'?'rrp':'eshop',n:String(n||'').slice(0,60)}:null};
+  const m={};for(const [e,r] of byEan){if(!/^\d{6,14}$/.test(e))continue;const v=val(r.ref,r.name);if(v)m[e]=v}
+  for(const a of w?.accounts||[])for(const it of a.items||[]){const e=String(it.ean||'');if(!/^\d{6,14}$/.test(e)||m[e])continue;
+    const p=S.products.get(e);let v=p&&!p.unmatched?val(pwRef({eans:[e]}),p.display):null;
+    if(!v){const nm=String(it.name||'').replace(/(\S)\+(?=\S)/g,'$1 ');const type=guessType(nm);const rom=type==='Phone'||type==='Tablet'?pwRom(nm):null;
+      const r=byKey.get(`${pwSig(nm)}|${rom||''}|${type}`);if(r)v=val(r.ref,r.name)}
+    if(v)m[e]=v}
+  return m}
+async function whPush(){if(!S.products.size)return;const w=await whItems();const m=whPrices(w);if(!Object.keys(m).length)return;
+  const h=hashStr(JSON.stringify(m));if(w&&w.pricesHash===h)return;
+  const body=JSON.stringify({op:'prices',prices:m,hash:h});
+  // keepalive: the request finishes even when the page is left right away (the Warehouse link)
+  const r=await fetch('/api/warehouse',{method:'POST',keepalive:body.length<60000,headers:{'content-type':'application/json'},body});
+  if(r.ok&&w)w.pricesHash=h}
 const hashStr=s=>{let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)};
 // the server pairs shop pages to our products by EAN, so it gets the list of EANs we sell
 async function pwSyncProducts(){const items=[...S.products.values()].filter(p=>/^\d{8,14}$/.test(p.ean)&&!p.unmatched).map(p=>({ean:p.ean,name:p.name||p.display}));
@@ -1405,6 +1414,8 @@ window.addEventListener('resize',layoutSticky);
 window.addEventListener('hashchange',()=>{if(decodeURIComponent(location.hash)===decodeURIComponent(stateHash()))return;readHash();if(S.f.autoTo||!S.weeks.includes(S.f.to)){S.f.to=S.lastSo;S.f.autoTo=true}render()});
 readHash();
 window.__rrApi={process,render,buildExcel,rrRows,eligible,matchName,totals,snapshot};
-(async()=>{const pp=loadPrices();try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}await pp;process();render();autoPrices();loadPW()})();
+(async()=>{const pp=loadPrices();whItems();try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}await pp;process();render();autoPrices();whSend();loadPW()})();
+// the Warehouse link sends the current prices first
+document.querySelector('#tabs a.ext')?.addEventListener('click',e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||e.button)return;e.preventDefault();const go=()=>{location.href='/warehouse'};Promise.race([whSend(),new Promise(r=>setTimeout(r,2500))]).then(go,go)});
 
 }
