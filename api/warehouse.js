@@ -33,8 +33,9 @@ async function load() {
   st.prices ||= {};
   return st;
 }
-const save = (st) => writeBytes(FILE, Buffer.from(JSON.stringify(st)), 'application/json');
-async function mutate(fn) { const st = await load(); const r = await fn(st); await save(st); return r ?? st; }
+// every save gets the next revision, so the page can ignore an answer older than what it already shows
+const save = (st) => { st.rev = (st.rev || 0) + 1; return writeBytes(FILE, Buffer.from(JSON.stringify(st)), 'application/json'); };
+async function mutate(fn) { const st = await load(); await fn(st); await save(st); return st; }
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const cleanEan = (v) => { const s = String(v ?? '').trim().replace(/\.0+$/, ''); return /^\d{8,14}$/.test(s) ? s : (/^\d+(?:\.\d+)?e\+?\d+$/i.test(s) ? String(Math.round(+s)) : s); };
@@ -58,8 +59,9 @@ function priceOf(it, eshop, pushed, byName, manual) {
   return label ? { label } : null;
 }
 
-async function publicState(role) {
-  const st = await load();
+// st: the state just saved (answers right after a change don't read the file back)
+async function publicState(role, st) {
+  st ||= await load();
   const pw = (await readJson(PW_FILE)) || {};
   const eshop = pw.eshop || {};
   const pushed = st.prices || {};
@@ -70,21 +72,21 @@ async function publicState(role) {
     const items = (a.items || []).map((it) => ({ ...it, ...(priceOf(it, eshop, pushed, byName, st.manual || {}) || {}) }));
     return { id, name, api: Boolean(accountConfig(id)), items, at: a.at || null, source: a.source || null, file: a.file || null, error: a.error || null, errorAt: a.errorAt || null };
   });
-  return { accounts, pricesAt: st.pricesAt || null, pricesHash: st.pricesHash || null, pricesN: Object.keys(pushed).length, eshopAt: pw.checkedAt || null, role };
+  return { rev: st.rev || 0, accounts, pricesAt: st.pricesAt || null, pricesHash: st.pricesHash || null, pricesN: Object.keys(pushed).length, eshopAt: pw.checkedAt || null, role };
 }
 
 async function sync() {
   const ids = ACCOUNTS.map((a) => a.id).filter((id) => accountConfig(id));
   if (!ids.length) return { ok: false, error: 'No Depoto account is set up yet (DEPOTO_B2C_USERNAME / DEPOTO_B2C_PASSWORD and the same for B2B).' };
   const res = await Promise.all(ids.map(async (id) => { try { return { id, r: await readAccount(id) }; } catch (e) { return { id, err: String(e.message || e) }; } }));
-  await mutate((st) => {
+  const st = await mutate((st) => {
     for (const x of res) {
       const a = (st.accounts[x.id] ||= {});
       if (x.err) { a.error = x.err; a.errorAt = new Date().toISOString(); continue; }
       st.accounts[x.id] = { items: x.r.items, at: x.r.at, source: 'api' };
     }
   });
-  return { ok: res.some((x) => !x.err), read: res.map((x) => ({ account: x.id, items: x.r?.items.length ?? null, error: x.err || null })) };
+  return { ok: res.some((x) => !x.err), read: res.map((x) => ({ account: x.id, items: x.r?.items.length ?? null, error: x.err || null })), st };
 }
 
 // rows from an export: [{name, ean, code, depot, stock, reserved, available}] (the browser maps the columns)
@@ -125,30 +127,31 @@ export async function POST(request) {
 
   if (body.op === 'sync') {
     const r = await sync();
-    return json({ ...r, state: await publicState(role) }, r.ok ? 200 : 502);
+    const { st, ...out } = r;
+    return json({ ...out, state: await publicState(role, st) }, r.ok ? 200 : 502);
   }
   if (body.op === 'import') {
     if (!acc) return json({ error: 'Pick the account (B2C or B2B).' }, 400);
     if (!Array.isArray(body.rows) || !body.rows.length) return json({ error: 'The file has no rows.' }, 400);
     const items = fromRows(body.rows);
-    if (!items.length) return json({ error: 'No item with a name, EAN or code was found in the file.' }, 400);
-    await mutate((st) => { st.accounts[acc.id] = { items, at: new Date().toISOString(), source: 'file', file: String(body.file || '').slice(0, 120) }; });
-    return json({ ok: true, items: items.length, state: await publicState(role) });
+    if (!items.length) return json({ error: 'No SKU with a name, EAN or code was found in the file.' }, 400);
+    const st = await mutate((st) => { st.accounts[acc.id] = { items, at: new Date().toISOString(), source: 'file', file: String(body.file || '').slice(0, 120) }; });
+    return json({ ok: true, items: items.length, state: await publicState(role, st) });
   }
   if (body.op === 'clear') {
     if (!acc) return json({ error: 'Pick the account (B2C or B2B).' }, 400);
-    await mutate((st) => { delete st.accounts[acc.id]; });
-    return json({ ok: true, state: await publicState(role) });
+    const st = await mutate((st) => { delete st.accounts[acc.id]; });
+    return json({ ok: true, state: await publicState(role, st) });
   }
   if (body.op === 'price') {
     // a retail price typed in for one item; empty clears it
     const key = String(body.key || '');
-    if (!/^(e|c|n):.{1,200}$/.test(key)) return json({ error: 'Bad item' }, 400);
+    if (!/^(e|c|n):.{1,200}$/.test(key)) return json({ error: 'Unknown SKU' }, 400);
     const raw = body.price;
     const p = raw === null || raw === '' ? null : Math.round(num(raw));
     if (p != null && !(p > 0 && p <= 1e6)) return json({ error: 'Enter a price in CZK, e.g. 32990.' }, 400);
-    await mutate((st) => { st.manual ||= {}; if (p == null) delete st.manual[key]; else st.manual[key] = { p, at: new Date().toISOString(), by: role }; });
-    return json({ ok: true, state: await publicState(role) });
+    const st = await mutate((st) => { st.manual ||= {}; if (p == null) delete st.manual[key]; else st.manual[key] = { p, at: new Date().toISOString(), by: role }; });
+    return json({ ok: true, state: await publicState(role, st) });
   }
   if (body.op === 'prices') {
     // only the sales dashboard works these out
