@@ -4,9 +4,10 @@
 //   POST /api/warehouse {op:'import', account, file, rows}  -> stock from a Depoto export (CSV/XLSX read in the browser)
 //   POST /api/warehouse {op:'clear', account}               -> forget one account's stock
 //   POST /api/warehouse {op:'prices', prices}               -> retail prices per EAN, sent by the sales dashboard
+//   POST /api/warehouse {op:'price', key, price}            -> a retail price typed in for one item (null clears it)
 //   GET  with "Authorization: Bearer <CRON_SECRET>"         -> the daily cron runs a sync
-// Retail value = stock × the OPPO e-shop price (the price checker's daily e-shop reading by EAN), otherwise the
-// price the sales dashboard worked out (oppo.com store price, then RRP from the promotion plan).
+// Retail value = stock × a price typed in on the page, otherwise the OPPO e-shop price (the price checker's daily
+// e-shop reading by EAN), otherwise the price the sales dashboard worked out (oppo.com store price, then RRP).
 import { storeReady, readBytes, writeBytes } from '../lib/runrates-store.js';
 import { ACCOUNTS, accountConfig, readAccount } from '../lib/depoto.js';
 import { roleOf } from '../lib/auth.js';
@@ -40,11 +41,17 @@ const cleanEan = (v) => { const s = String(v ?? '').trim().replace(/\.0+$/, '');
 const num = (v) => { if (typeof v === 'number') return Number.isFinite(v) ? v : 0; const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 
 // the price for one item: e-shop reading by EAN, then the dashboard's price by EAN, then by the same name
-// (label: the product's name in the sales room, cleaner than the warehouse names)
-function priceOf(it, eshop, pushed, byName) {
+// the same key the page groups items by (EAN, else code, else name)
+const keyOf = (it) => (it.ean ? 'e:' + it.ean : it.code ? 'c:' + it.code : 'n:' + norm(it.name));
+
+// (label: the product's name in the sales room)
+function priceOf(it, eshop, pushed, byName, manual) {
   const e = it.ean;
   const p = (e && pushed[e]) || byName.get(norm(it.name));
   const label = p?.n || undefined;
+  // a price typed in on the warehouse page wins (products the e-shop doesn't price, like bigger storage versions)
+  const m = manual[keyOf(it)];
+  if (m && m.p != null) return { price: m.p, src: 'manual', label };
   const v = e && eshop[e];
   if (v && v.price != null && Date.now() - Date.parse(v.at) < FRESH) return { price: v.price, src: 'eshop', label };
   if (p && p.p != null) return { price: p.p, src: p.k === 'rrp' ? 'rrp' : 'eshop', label };
@@ -60,7 +67,7 @@ async function publicState(role) {
   for (const v of Object.values(pushed)) if (v?.n && v.p != null) byName.set(norm(v.n), v);
   const accounts = ACCOUNTS.map(({ id, name }) => {
     const a = st.accounts[id] || {};
-    const items = (a.items || []).map((it) => ({ ...it, ...(priceOf(it, eshop, pushed, byName) || {}) }));
+    const items = (a.items || []).map((it) => ({ ...it, ...(priceOf(it, eshop, pushed, byName, st.manual || {}) || {}) }));
     return { id, name, api: Boolean(accountConfig(id)), items, at: a.at || null, source: a.source || null, file: a.file || null, error: a.error || null, errorAt: a.errorAt || null };
   });
   return { accounts, pricesAt: st.pricesAt || null, pricesHash: st.pricesHash || null, pricesN: Object.keys(pushed).length, eshopAt: pw.checkedAt || null, role };
@@ -131,6 +138,16 @@ export async function POST(request) {
   if (body.op === 'clear') {
     if (!acc) return json({ error: 'Pick the account (B2C or B2B).' }, 400);
     await mutate((st) => { delete st.accounts[acc.id]; });
+    return json({ ok: true, state: await publicState(role) });
+  }
+  if (body.op === 'price') {
+    // a retail price typed in for one item; empty clears it
+    const key = String(body.key || '');
+    if (!/^(e|c|n):.{1,200}$/.test(key)) return json({ error: 'Bad item' }, 400);
+    const raw = body.price;
+    const p = raw === null || raw === '' ? null : Math.round(num(raw));
+    if (p != null && !(p > 0 && p <= 1e6)) return json({ error: 'Enter a price in CZK, e.g. 32990.' }, 400);
+    await mutate((st) => { st.manual ||= {}; if (p == null) delete st.manual[key]; else st.manual[key] = { p, at: new Date().toISOString(), by: role }; });
     return json({ ok: true, state: await publicState(role) });
   }
   if (body.op === 'prices') {
