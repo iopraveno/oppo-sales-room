@@ -948,7 +948,12 @@ async function pwPost(body){
   S.pw.st=j;return j}
 async function loadPW(){try{const r=await fetch('/api/pricewatch',{cache:'no-store'});const j=await r.json().catch(()=>({}));if(r.ok){S.pw.st=j;S.pw.err=''}else S.pw.err=j.error||('HTTP '+r.status)}catch(e){S.pw.err='The price checker could not be loaded.'}
   if(S.pw.st){await pwSyncProducts().catch(()=>{});await pwAutoPair().catch(()=>{})}
-  pwBadge();if(S.tab==='prices')renderPW()}
+  pwBadge();if(S.tab==='prices')renderPW();whPush()}
+// The warehouse page values stock at these prices; it can't open the sales data itself, so we send them over.
+async function whPush(){if(!S.products.size)return;const m={};
+  for(const p of S.products.values()){if(p.unmatched||!/^\d{6,14}$/.test(p.ean||''))continue;const ref=pwRef({eans:[p.ean]});const v=ref?(ref.price??ref.rrp):null;if(v==null||!(v>0))continue;m[p.ean]={p:v,k:ref.kind==='rrp'?'rrp':'eshop',n:p.display||p.name||''}}
+  if(!Object.keys(m).length)return;const h=hashStr(JSON.stringify(m));const last=load('whp',null);if(last&&last.h===h&&Date.now()-last.t<12*36e5)return;
+  try{const r=await fetch('/api/warehouse',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'prices',prices:m})});if(r.ok)store('whp',{h,t:Date.now()})}catch(e){}}
 const hashStr=s=>{let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)};
 // the server pairs shop pages to our products by EAN, so it gets the list of EANs we sell
 async function pwSyncProducts(){const items=[...S.products.values()].filter(p=>/^\d{8,14}$/.test(p.ean)&&!p.unmatched).map(p=>({ean:p.ean,name:p.name||p.display}));

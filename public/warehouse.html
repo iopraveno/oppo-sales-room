@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Warehouse · OPPO CZ</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-tight-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<style>
+/* Warehouse page. Shares fonts, colours, top bar, cards, KPIs and tables with styles.css. */
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;border-radius:11px;border:1px solid var(--line-2);background:var(--panel-2);color:var(--fg);font:inherit;font-size:13.5px;cursor:pointer;white-space:nowrap;text-decoration:none;transition:border-color .2s,background .2s}
+.btn:hover{border-color:rgba(52,232,158,.5)}
+.btn.pri{border:0;background:linear-gradient(92deg,#34e89e,#2fd5ef);color:#04110b;font-weight:650}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.sm{min-height:32px;padding:0 10px;font-size:12.5px}
+.btn.ghost{background:none}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:11px;overflow:hidden;max-width:100%;overflow-x:auto}
+.seg button{border:0;background:transparent;color:var(--fg-2);padding:0 12px;min-height:34px;cursor:pointer;font:inherit;font-size:12.5px;white-space:nowrap}
+.seg button.on{background:rgba(52,232,158,.14);color:var(--fg)}
+.tools{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;margin-bottom:14px}
+.search{position:relative;flex:1 1 260px;max-width:380px}
+.search input{width:100%;min-height:40px;border-radius:12px;border:1px solid var(--line-2);background:rgba(255,255,255,.04);color:var(--fg);font:inherit;font-size:15px;padding:0 12px 0 36px;outline:none}
+.search input:focus{border-color:rgba(52,232,158,.6);box-shadow:0 0 0 4px rgba(52,232,158,.12)}
+.search svg{position:absolute;left:12px;top:12px;opacity:.6}
+.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--fg-2);cursor:pointer;white-space:nowrap}
+.chk input{accent-color:var(--accent);width:16px;height:16px}
+select.sel{min-height:36px;border:1px solid var(--line-2);border-radius:10px;padding:0 10px;background:#0b0f0d;color:var(--fg);font:inherit;font-size:13px}
+.spacer{flex:1}
+.hero.wh{grid-template-columns:minmax(0,1fr) auto;padding-bottom:20px}
+.hero.wh .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.srcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin:14px 0 16px}
+.src{border:1px solid var(--line);background:var(--panel);border-radius:var(--r-md);padding:14px 16px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;min-width:0}
+.src h3{margin:0 0 2px;font-size:14px;font-weight:600}
+.src p{margin:0;color:var(--muted);font-size:12.5px}
+.src p.err{color:#ffb3b3}
+.src .b{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.note{color:var(--muted);font-size:12.5px;margin:0 0 6px}
+.note code{color:var(--fg-2);font-size:12px}
+.tbl thead th{position:sticky;top:0;background:#0b0f0d;z-index:1}
+.tbl th.s{cursor:pointer;user-select:none}
+.tbl th.s:hover{color:var(--fg)}
+.tbl th.s.on{color:var(--fg)}
+.tbl td.nm{max-width:420px}
+.tbl td.nm small{display:block;color:var(--muted);font-size:11.5px}
+.tbl td.z{color:var(--faint)}
+.tbl td.neg{color:var(--bad)}
+.tbl tfoot td{font-weight:600;border-top:1px solid var(--line-2);border-bottom:0;padding-top:11px}
+.tbl tfoot td small{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
+.tbl-wrap{max-height:72vh;overflow:auto}
+.tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line-2);color:var(--muted);margin-left:6px;vertical-align:1px}
+.empty{color:var(--muted);font-size:13.5px;padding:26px 4px;text-align:center}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#eef4f0;color:#06110c;padding:10px 16px;border-radius:12px;z-index:60;font-size:13.5px;font-weight:500;display:none;max-width:90vw;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+.k-val small{font-size:.5em;color:var(--muted);font-weight:500;margin-left:4px;letter-spacing:0}
+@media (max-width:760px), (max-height:520px) and (pointer:coarse){
+  .hero.wh{grid-template-columns:1fr;padding:28px 0 16px;gap:16px}.hero.wh .acts{justify-content:flex-start}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{padding:14px 14px 12px}.kpi .k-val{font-size:24px}
+  .topbar-in{flex-wrap:wrap;row-gap:8px}
+  .tbl-wrap{max-height:none}
+  .tbl th.opt,.tbl td.opt{display:none}
+}
+@media (max-height:520px) and (pointer:coarse){.topbar{position:static}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand"><span class="brand-mark"></span>OPPO CZ <small>Warehouse</small></div>
+    <nav class="nav" aria-label="Sections"><a id="toSales" href="/" hidden>← Sales room</a></nav>
+    <span class="chip"><span class="dot"></span><span id="fresh">Loading</span></span>
+    <a class="logout" href="/api/logout">Log out</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero wh">
+    <div>
+      <h1>Warehouse <em>stock</em></h1>
+      <p class="lede">Stock from Depoto, the B2C and B2B accounts side by side, with an approximate retail value at OPPO e-shop prices.</p>
+    </div>
+    <div class="acts">
+      <button class="btn pri" id="sync" hidden>Sync with Depoto</button>
+      <button class="btn" id="export">Export to Excel</button>
+    </div>
+  </section>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="srcs" id="srcs"></div>
+
+  <section class="card">
+    <div class="tools">
+      <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="Search name, EAN or code" autocomplete="off"></label>
+      <div class="seg" id="fAcc"></div>
+      <div class="seg" id="fType"></div>
+      <select class="sel" id="fDepot" hidden aria-label="Warehouse"></select>
+      <span class="spacer"></span>
+      <div class="seg" id="fMeasure" title="On hand counts everything in the warehouse; available leaves out reserved pieces"></div>
+      <label class="chk"><input type="checkbox" id="fStock" checked> In stock only</label>
+    </div>
+    <div class="tbl-wrap" id="tblWrap"></div>
+  </section>
+
+  <footer><span id="footL"></span><span id="footR">Retail value is approximate: pieces × the current OPPO e-shop price incl. VAT, or the RRP where the e-shop has no price.</span></footer>
+</main>
+
+<input type="file" id="file" accept=".xlsx,.xls,.csv" hidden>
+<div class="toast" id="toast" role="status"></div>
+<script src="/warehouse.js"></script>
+</body>
+</html>

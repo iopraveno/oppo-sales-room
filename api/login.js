@@ -1,4 +1,4 @@
-import { COOKIE, MAX_AGE, safeEqual, safeNext, sessionToken } from '../lib/auth.js';
+import { COOKIE, WH_COOKIE, MAX_AGE, safeEqual, safeNext, sessionToken, warehouseToken } from '../lib/auth.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -14,6 +14,20 @@ export async function POST(request) {
     nextPath = safeNext(form.get('next'));
   } catch {
     // malformed body: treat as a wrong password
+  }
+
+  // the warehouse password opens only the warehouse
+  const wh = process.env.WAREHOUSE_PASSWORD;
+  if (wh && !safeEqual(given, password) && safeEqual(given, wh)) {
+    const token = await warehouseToken(wh);
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: '/warehouse',
+        'Set-Cookie': `${WH_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${MAX_AGE}`,
+        'cache-control': 'no-store',
+      },
+    });
   }
 
   if (!safeEqual(given, password)) {
