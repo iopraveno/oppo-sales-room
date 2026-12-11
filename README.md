@@ -91,6 +91,22 @@ Every publish is stored as a version; *Update history* can restore any of the la
 
 **Market share**: the Partners tab shows each partner's share of sell-out in the chosen week and over four weeks (distributors as a share of sell-through), and a product × partner table of shares. The Compare tab shows the change in share, and the product detail shows each partner's share of that product.
 
+## Warehouse (`/warehouse`)
+
+Stock of the two Depoto accounts (B2C and B2B) side by side, merged by EAN, with the total and an approximate retail value. Filters: search (name, EAN, code), account, product type, warehouse (when an account has more than one), on hand or available (without reserved pieces) and in stock only. The row at the bottom of the table adds up what the filters show; the cards at the top always count everything. **Export to Excel** downloads the table as it is shown.
+
+Who can open it:
+
+- `WAREHOUSE_PASSWORD` (Settings → Environment Variables) opens the warehouse and nothing else: the sales pages and their data answer 401 or send the browser back to `/warehouse`.
+- The team password (`DASHBOARD_PASSWORD`) opens everything, the warehouse included, without the second password: **Warehouse ↗** in the sales top bar.
+
+Where the stock comes from:
+
+- **Depoto API** (the way to use): add a Depoto user for each account, ideally one made just for this that can only read, and set `DEPOTO_B2C_USERNAME`, `DEPOTO_B2C_PASSWORD`, `DEPOTO_B2B_USERNAME`, `DEPOTO_B2B_PASSWORD`, then redeploy. Stock is read every morning (cron `/api/warehouse`, 05:47 UTC), whenever the page opens and the saved stock is older than 10 minutes, and with **Sync with Depoto**. The default server is `https://server1.depoto.cz`; `DEPOTO_URL` changes it. The sign-in uses the OAuth client of Depoto's official PHP library; if Depoto gives you your own client, set `DEPOTO_CLIENT_ID` and `DEPOTO_CLIENT_SECRET`. If a read fails, the page shows why and keeps the last stock.
+- **File import** (until the API is set up, or as a fallback): Depoto → Produkty → export, then **Import file** on the B2C or B2B card. Both accounts export a file with the same name, so the card you press decides which account it is. The page reads `Název`, `Kód`, `Ean`, `Skladem (ks)`, `V rezervaci (ks)` and `Dostupných (ks)`, and skips virtual products. With the API connected, the next sync replaces an imported file.
+
+Retail value = pieces × the OPPO e-shop price incl. VAT (the price checker's daily e-shop reading by EAN), otherwise the price the sales room works out (oppo.com store price, then the Standard RRP from the promotion plan, marked "RRP"). Opening the sales room sends those prices to the warehouse (`runrates/warehouse.json`), so they stay current as long as someone opens the dashboard now and then. Items with no price are counted in the cards.
+
 ## Updating the launch tracker (`/launch`)
 
 Two inputs:
@@ -121,5 +137,5 @@ DASHBOARD_PASSWORD=test node tools/dev-server.mjs
 ## Notes
 
 - Keep the repository private: `public/data/sales.json` is committed to it.
-- Everything except `/login`, `/api/login`, `/api/logout`, `/fonts/*` and `/favicon.svg` requires the session cookie, including `sales.json`. The one exception is the daily price cron, which may call `/api/pricewatch` (and `/api/prices`) with `Authorization: Bearer <CRON_SECRET>`.
+- Everything except `/login`, `/api/login`, `/api/logout`, `/fonts/*` and `/favicon.svg` requires the session cookie, including `sales.json`. The one exception is the daily cron, which may call `/api/pricewatch`, `/api/prices` and `/api/warehouse` with `Authorization: Bearer <CRON_SECRET>`. The warehouse cookie (`WAREHOUSE_PASSWORD`) opens only `/warehouse`, `/api/warehouse`, the styles and the Excel library.
 - Vercel's Hobby plan is for non-commercial use. A team or company dashboard formally needs the Pro plan.

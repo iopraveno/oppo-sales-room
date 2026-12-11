@@ -57,6 +57,13 @@ button:hover{box-shadow:0 10px 30px rgba(52,232,158,.3);transform:translateY(-1p
     if (q.get('out')) document.getElementById('out').style.display = 'block';
     var n = q.get('next');
     if (n && n.charAt(0) === '/' && n.charAt(1) !== '/' && n.charAt(1) !== '\\') document.getElementById('next').value = n;
+    // the warehouse has its own password
+    if (n && /^\/warehouse/.test(n)) {
+      document.querySelector('h1').innerHTML = 'Warehouse<br><em>Stock overview</em>';
+      document.querySelector('.card p').textContent = 'Enter the warehouse password (the team password works too).';
+      document.querySelector('button').textContent = 'Open warehouse';
+      document.title = 'Sign in · OPPO CZ warehouse';
+    }
   })();
 </script>
 </body>
