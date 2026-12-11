@@ -130,9 +130,9 @@ function render() {
   }
   const word = m === 'available' ? 'available' : 'on hand';
   $('#kpis').innerHTML = [
-    ['All pieces ' + word, fmt(sum.b2c + sum.b2b), `${fmt(items)} items in stock${W.f.depot ? ' · ' + esc(W.f.depot) : ''}`],
-    ['B2C', fmt(sum.b2c), `${fmt(cnt.b2c)} items in stock`],
-    ['B2B', fmt(sum.b2b), `${fmt(cnt.b2b)} items in stock`],
+    ['All pieces ' + word, fmt(sum.b2c + sum.b2b), `${fmt(items)} SKUs in stock${W.f.depot ? ' · ' + esc(W.f.depot) : ''}`],
+    ['B2C', fmt(sum.b2c), `${fmt(cnt.b2c)} SKUs in stock`],
+    ['B2B', fmt(sum.b2b), `${fmt(cnt.b2b)} SKUs in stock`],
     ['Retail value, approx.', value || !noPrice ? czkShort(value) : '–', !st.pricesAt && noPrice ? (st.role === 'sales' ? 'No prices yet: open the sales room once and come back' : 'No prices yet: someone from sales needs to open the sales room once') : noPrice ? `${fmt(noPrice)} pieces have no price, set it in the table` : 'at OPPO e-shop prices incl. VAT'],
   ].map(([l, v, n]) => `<div class="kpi"><div class="k-label">${l}</div><div class="k-val">${v}</div><div class="k-note">${n}</div></div>`).join('');
 
@@ -140,7 +140,7 @@ function render() {
   $('#srcs').innerHTML = accs.map((a) => {
     const n = (a.items || []).length, inS = (a.items || []).filter((it) => (it.depots || []).some((d) => d.stock > 0)).length;
     const src = a.source === 'api' ? 'Depoto API' : a.source === 'file' ? 'File import' : '';
-    const line = a.at ? `${src}${a.file ? ' · ' + esc(a.file) : ''} · ${when(a.at)} · ${fmt(n)} items, ${fmt(inS)} in stock` : (a.api ? 'Not read yet' : 'No stock yet. Import the Depoto product export (Produkty).');
+    const line = a.at ? `${src}${a.file ? ' · ' + esc(a.file) : ''} · ${when(a.at)} · ${fmt(n)} SKUs, ${fmt(inS)} in stock` : (a.api ? 'Not read yet' : 'No stock yet. Import the Depoto product export (Produkty).');
     const err = a.error ? `<p class="err">${esc(a.error)}${a.errorAt ? ' (' + when(a.errorAt) + ')' : ''}</p>` : '';
     const btns = `<button class="btn sm${a.api ? ' ghost' : ''}" data-imp="${a.id}" ${W.busy ? 'disabled' : ''}>${a.api ? 'Import file instead' : 'Import file'}</button>` +
       (a.source === 'file' ? `<button class="btn sm ghost" data-clear="${a.id}" ${W.busy ? 'disabled' : ''}>Remove</button>` : '');
@@ -177,8 +177,8 @@ function render() {
       (showB2c ? cell(r.q.b2c) : '') + (showB2b ? cell(r.q.b2b) : '') + `<td class="r"><b>${fmt(t)}</b></td>` +
       `<td class="r pc" data-key="${esc(r.key)}" data-p="${r.src === 'manual' ? r.price : ''}">${r.price != null ? `<button class="pe" data-setp="1" title="${r.src === 'manual' ? 'Price typed in here. Click to change; clear it to use the e-shop price again.' : 'Click to type in a different price'}">${czk(r.price)}</button>` + (r.src === 'rrp' ? '<span class="tag">RRP</span>' : r.src === 'manual' ? '<span class="tag">manual</span>' : '') : `<button class="btn sm ghost" data-setp="1">Set price</button>`}</td><td class="r">${val != null ? czk(val) : '–'}</td></tr>`;
   }).join('');
-  $('#tblWrap').innerHTML = v.length ? `<table class="tbl"><thead><tr>${th('name', 'Item')}<th class="opt">Type</th>${showB2c ? th('b2c', 'B2C', 'r') : ''}${showB2b ? th('b2b', 'B2B', 'r') : ''}${th('total', 'Total', 'r')}${th('price', 'Retail price', 'r')}${th('value', 'Retail value', 'r')}</tr></thead>` +
-    `<tbody>${body}</tbody><tfoot><tr><td>Total of ${fmt(v.length)} item${v.length === 1 ? '' : 's'} shown${tNo ? `<small>${fmt(tNo)} pieces without a price</small>` : ''}</td><td class="opt"></td>${showB2c ? `<td class="r">${fmt(tB2c)}</td>` : ''}${showB2b ? `<td class="r">${fmt(tB2b)}</td>` : ''}<td class="r">${fmt(tAll)}</td><td></td><td class="r">${czk(tVal)}</td></tr></tfoot></table>`
+  $('#tblWrap').innerHTML = v.length ? `<table class="tbl"><thead><tr>${th('name', 'SKU')}<th class="opt">Type</th>${showB2c ? th('b2c', 'B2C', 'r') : ''}${showB2b ? th('b2b', 'B2B', 'r') : ''}${th('total', 'Total', 'r')}${th('price', 'Retail price', 'r')}${th('value', 'Retail value', 'r')}</tr></thead>` +
+    `<tbody>${body}</tbody><tfoot><tr><td>Total of ${fmt(v.length)} SKU${v.length === 1 ? '' : 's'} shown${tNo ? `<small>${fmt(tNo)} pieces without a price</small>` : ''}</td><td class="opt"></td>${showB2c ? `<td class="r">${fmt(tB2c)}</td>` : ''}${showB2b ? `<td class="r">${fmt(tB2b)}</td>` : ''}<td class="r">${fmt(tAll)}</td><td></td><td class="r">${czk(tVal)}</td></tr></tfoot></table>`
     : `<div class="empty">Nothing matches the filters.</div>`;
   $('#footL').textContent = st.pricesAt ? `Prices from the sales room ${when(st.pricesAt)} (${fmt(st.pricesN)} products)` : 'No prices from the sales room yet';
 }
@@ -257,7 +257,7 @@ async function importFile(acc, file) {
     const prev = W.st.accounts.find((a) => a.id === acc);
     const j = await api({ op: 'import', account: acc, file: file.name, rows: out });
     const pcs = out.reduce((s, r) => s + (+r.stock || 0), 0);
-    toast(`${name}: imported ${fmt(j.items)} items, ${fmt(pcs)} pieces on hand, from ${file.name}.${prev?.api ? ' The next Depoto sync replaces it.' : ''}`, 6000);
+    toast(`${name}: imported ${fmt(j.items)} SKUs, ${fmt(pcs)} pieces on hand, from ${file.name}.${prev?.api ? ' The next Depoto sync replaces it.' : ''}`, 6000);
   } catch (e) { toast('Import failed: ' + (e.message || e), 7000); }
   W.busy = ''; render();
 }
@@ -268,7 +268,7 @@ async function exportXlsx() {
     await xlsxReady();
     const v = W.view || [];
     const showB2c = accOn('b2c'), showB2b = accOn('b2b');
-    const head = ['Item', 'EAN', 'Code', 'Type', ...(showB2c ? ['B2C'] : []), ...(showB2b ? ['B2B'] : []), 'Total', 'Retail price (CZK)', 'Price source', 'Retail value (CZK)'];
+    const head = ['SKU', 'EAN', 'Code', 'Type', ...(showB2c ? ['B2C'] : []), ...(showB2b ? ['B2B'] : []), 'Total', 'Retail price (CZK)', 'Price source', 'Retail value (CZK)'];
     const data = v.map((r) => { const t = total(r); return [r.name, r.ean, r.code, TYPES.find((x) => x[0] === r.type)?.[1] || '', ...(showB2c ? [r.q.b2c] : []), ...(showB2b ? [r.q.b2b] : []), t, r.price ?? '', r.price == null ? '' : r.src === 'rrp' ? 'RRP' : r.src === 'manual' ? 'Typed in' : 'OPPO e-shop', r.price != null ? r.price * Math.max(0, t) : '']; });
     const n = head.length, totRow = new Array(n).fill('');
     totRow[0] = 'Total';
@@ -288,7 +288,7 @@ async function sync(quiet) {
   try {
     const j = await api({ op: 'sync' });
     const bad = (j.read || []).filter((x) => x.error);
-    if (!quiet || bad.length) toast(bad.length ? 'Depoto: ' + bad.map((x) => `${x.account.toUpperCase()} ${x.error}`).join('; ') : `Read from Depoto: ${(j.read || []).map((x) => `${x.account.toUpperCase()} ${fmt(x.items)} items`).join(', ')}.`, bad.length ? 8000 : 3800);
+    if (!quiet || bad.length) toast(bad.length ? 'Depoto: ' + bad.map((x) => `${x.account.toUpperCase()} ${x.error}`).join('; ') : `Read from Depoto: ${(j.read || []).map((x) => `${x.account.toUpperCase()} ${fmt(x.items)} SKUs`).join(', ')}.`, bad.length ? 8000 : 3800);
   } catch (e) { if (!quiet) toast(String(e.message || e), 8000); }
   W.busy = ''; render();
 }

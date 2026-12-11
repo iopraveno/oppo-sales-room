@@ -131,7 +131,7 @@ export async function POST(request) {
     if (!acc) return json({ error: 'Pick the account (B2C or B2B).' }, 400);
     if (!Array.isArray(body.rows) || !body.rows.length) return json({ error: 'The file has no rows.' }, 400);
     const items = fromRows(body.rows);
-    if (!items.length) return json({ error: 'No item with a name, EAN or code was found in the file.' }, 400);
+    if (!items.length) return json({ error: 'No SKU with a name, EAN or code was found in the file.' }, 400);
     await mutate((st) => { st.accounts[acc.id] = { items, at: new Date().toISOString(), source: 'file', file: String(body.file || '').slice(0, 120) }; });
     return json({ ok: true, items: items.length, state: await publicState(role) });
   }
@@ -143,7 +143,7 @@ export async function POST(request) {
   if (body.op === 'price') {
     // a retail price typed in for one item; empty clears it
     const key = String(body.key || '');
-    if (!/^(e|c|n):.{1,200}$/.test(key)) return json({ error: 'Bad item' }, 400);
+    if (!/^(e|c|n):.{1,200}$/.test(key)) return json({ error: 'Unknown SKU' }, 400);
     const raw = body.price;
     const p = raw === null || raw === '' ? null : Math.round(num(raw));
     if (p != null && !(p > 0 && p <= 1e6)) return json({ error: 'Enter a price in CZK, e.g. 32990.' }, 400);
