@@ -48,8 +48,9 @@ async function api(body) {
   const r = await fetch('/api/warehouse', body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
   if (r.status === 401) { location.href = '/login?next=/warehouse'; throw new Error('Signed out'); }
   const j = await r.json().catch(() => ({}));
-  if (!body && r.ok) W.st = j;
-  else if (j.state) W.st = j.state;
+  // an answer that started before a later change (a slow sync, say) must not bring old prices back
+  const ns = body ? j.state : r.ok ? j : null;
+  if (ns && (!W.st || (ns.rev || 0) >= (W.st.rev || 0))) W.st = ns;
   if (!r.ok) throw new Error(j.error || j.read?.map((x) => x.error).filter(Boolean).join('; ') || 'HTTP ' + r.status);
   return j;
 }
@@ -108,6 +109,9 @@ function shown(all) {
 function render() {
   const st = W.st;
   if (!st) return;
+  // not while a price is being typed in: it would wipe the field; done when the field closes
+  if (document.querySelector('#tblWrap .pin')) { W.later = true; return; }
+  W.later = false;
   $('#toSales').hidden = st.role !== 'sales';
   const accs = st.accounts || [];
   const anyApi = accs.some((a) => a.api);
@@ -196,12 +200,14 @@ function editPrice(td) {
     if (done) return; done = true;
     const v = inp.value.replace(/[^\d]/g, '');
     const before = r?.price != null ? String(r.price) : '';
-    if (!save || v === before) { td.innerHTML = keep; return; }
+    const close = () => { td.innerHTML = keep; if (W.later) render(); };
+    if (!save || v === before) return close();
     // clearing a price typed in before brings the automatic price back; clearing an automatic one does nothing
-    if (!v && !td.dataset.p) { td.innerHTML = keep; return; }
+    if (!v && !td.dataset.p) return close();
     inp.disabled = true;
     try { await api({ op: 'price', key: td.dataset.key, price: v || null }); toast(v ? `Price set: ${czk(+v)}` : 'Typed-in price removed'); }
     catch (e) { toast(String(e.message || e), 6000); }
+    td.innerHTML = '';
     render();
   };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
