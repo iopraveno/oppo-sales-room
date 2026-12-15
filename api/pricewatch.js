@@ -357,7 +357,10 @@ export async function POST(request) {
         record(s, key, { price, promoPrice: promo != null && promo < price ? promo : undefined, promoCode: it.promoCode ? String(it.promoCode).slice(0, 24) : undefined, avail: ['in', 'out', 'order', 'pre'].includes(it.avail) ? it.avail : null, name: String(it.name || '').slice(0, 140) || undefined }, at);
         saved++;
       }
-      s.shops[shop.id] = { ...(s.shops[shop.id] || {}), via: 'sync', syncAt: at, syncN: saved, syncAgent: String(body.agent || '').slice(0, 80) || undefined };
+      // syncAt: the last run, syncOkAt: the last run that read prices, syncNote: what went wrong in the last run
+      const run = body.run && typeof body.run === 'object' ? body.run : null;
+      const prev = s.shops[shop.id] || {};
+      s.shops[shop.id] = { ...prev, via: 'sync', syncAt: at, syncN: saved, syncOkAt: saved ? at : prev.syncOkAt || (prev.syncN ? prev.syncAt : undefined), syncTried: run ? Math.max(0, +run.tried || 0) : undefined, syncNote: run?.note ? String(run.note).slice(0, 300) : undefined, syncAgent: String(body.agent || '').slice(0, 80) || undefined };
     });
     return json(publicState(st, { saved }));
   }
@@ -382,7 +385,7 @@ export async function POST(request) {
         for (const k of Object.keys(s.history)) if (k.startsWith(id + '|') && !s.links[k]) delete s.history[k];
         delete s.candidates[id]; delete s.seen[id]; delete s.ignored[id];
         const prev = s.shops[id] || {};
-        s.shops[id] = { via: prev.via, syncAt: prev.syncAt, syncN: prev.syncN, syncAgent: prev.syncAgent, resetAt: at, resetBy: by || undefined };
+        s.shops[id] = { via: prev.via, syncAt: prev.syncAt, syncN: prev.syncN, syncOkAt: prev.syncOkAt, syncTried: prev.syncTried, syncNote: prev.syncNote, syncAgent: prev.syncAgent, resetAt: at, resetBy: by || undefined };
       }
       s.running = null;
     }); } catch (e) { await unlock(); return json({ error: String(e.message || e) }, 500); }
