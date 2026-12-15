@@ -42,6 +42,12 @@ if [[ ! -f "$DIR/sync.env" || "${KEEP:-y}" =~ ^[Nn] ]]; then
   printf 'SITE=%s\nDASHBOARD_PASSWORD=%s\nUPLOAD_PASSWORD=%s\n' "${SITE%/}" "$DASH" "$UPLOAD" > "$DIR/sync.env"
 fi
 
+# a run that is still going (or stuck) is stopped first, with the Alza server and browser it started:
+# an older version could stay running forever, and it holds files the update below replaces
+launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
+pkill -f "$DIR/alza-mcp-community" 2>/dev/null || true
+pkill -f "ms-playwright/chromium_headless_shell" 2>/dev/null || true
+
 # which shops to read (asked every time, so a shop can be added later by running this again)
 setopt() { grep -v "^$1=" "$DIR/sync.env" > "$DIR/sync.env.tmp" || true; echo "$1=$2" >> "$DIR/sync.env.tmp"; mv "$DIR/sync.env.tmp" "$DIR/sync.env"; chmod 600 "$DIR/sync.env"; }
 cur() { grep -q "^$1=1" "$DIR/sync.env" && echo y || echo n; }
