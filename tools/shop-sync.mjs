@@ -43,14 +43,22 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ---------- the dashboard ---------- */
+// "fetch failed" alone says nothing: add the network reason (no internet, DNS, a VPN or firewall in the way)
+const why = (e) => { const c = e?.cause; return [e?.message || String(e), c?.code || c?.message].filter(Boolean).join(': '); };
+async function get(url, init, tries = 3) {
+  for (let i = 1; ; i++) {
+    try { return await fetch(url, { ...init, signal: AbortSignal.timeout(60000) }); }
+    catch (e) { if (i >= tries) throw new Error(`${new URL(url).host} could not be reached (${why(e)})`); log(`${new URL(url).host}: ${why(e)}, trying again`); await sleep(10000); }
+  }
+}
 async function login() {
-  const r = await fetch(SITE + '/api/login', { method: 'POST', body: new URLSearchParams({ password: process.env.DASHBOARD_PASSWORD || '' }), redirect: 'manual' });
+  const r = await get(SITE + '/api/login', { method: 'POST', body: new URLSearchParams({ password: process.env.DASHBOARD_PASSWORD || '' }), redirect: 'manual' });
   const cookie = (r.headers.getSetCookie?.() || [r.headers.get('set-cookie')]).filter(Boolean).map((c) => c.split(';')[0]).join('; ');
   if (!cookie) throw new Error('Could not sign in to the dashboard. Check SITE and DASHBOARD_PASSWORD.');
   return cookie;
 }
 async function api(cookie, body) {
-  const r = await fetch(SITE + '/api/pricewatch', {
+  const r = await get(SITE + '/api/pricewatch', {
     method: body ? 'POST' : 'GET',
     headers: { cookie, 'content-type': 'application/json', 'x-upload-key': process.env.UPLOAD_PASSWORD || '', 'x-by': encodeURIComponent('shop sync') },
     body: body ? JSON.stringify(body) : undefined,
@@ -66,8 +74,14 @@ export { sameModel };
 const cleanUrl = (u) => { try { const x = new URL(u); x.search = ''; x.hash = ''; return x.href; } catch { return u; } };
 
 /* ---------- Alza through alza-mcp-community ---------- */
+// servers still open when this process ends (stopped by launchd, Ctrl+C or the 90-minute limit) are closed too
+const OPEN = new Set();
+process.on('exit', () => { for (const m of OPEN) m.close(); });
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { log(`stopped (${sig})`); process.exit(1); });
 function startMcp(cmd) {
-  const p = spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], env: process.env });
+  // its own process group: closing it also ends the browser and helpers it started, which otherwise keep this
+  // process (and the daily job) running forever
+  const p = spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'pipe'], env: process.env, detached: process.platform !== 'win32' });
   let buf = '';
   let id = 0;
   const wait = new Map();
@@ -88,7 +102,7 @@ function startMcp(cmd) {
   });
   const exited = new Promise((r) => p.on('exit', r));
   const send = (o) => p.stdin.write(JSON.stringify(o) + '\n');
-  const call = (method, params, ms = 180000) => new Promise((res, rej) => {
+  const call = (method, params, ms = +process.env.SYNC_CALL_MS || 90000) => new Promise((res, rej) => {
     const i = ++id;
     const t = setTimeout(() => { if (wait.delete(i)) rej(new Error(`${method} took too long`)); }, ms);
     wait.set(i, { res: (v) => { clearTimeout(t); res(v); }, rej: (e) => { clearTimeout(t); rej(e); } });
@@ -96,6 +110,7 @@ function startMcp(cmd) {
   });
   const me = {
     info: null,
+    pid: p.pid,
     async start() {
       const r = await Promise.race([call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'oppo-sales-room-shop-sync', version: '1.0' } }, 600000), exited.then(() => { throw new Error(`did not start${errTail.trim() ? ': ' + errTail.trim().split('\n').slice(-2).join(' ') : ''}`); })]);
       me.info = r?.serverInfo || null;
@@ -107,8 +122,17 @@ function startMcp(cmd) {
       if (r?.isError) throw new Error((r.content || []).map((c) => c.text).join(' ').slice(0, 300) || `${name} failed`);
       return r?.structuredContent || {};
     },
-    close() { try { p.stdin.end(); p.kill(); } catch { /* already gone */ } },
+    // the last lines the server wrote, for the log when a call goes wrong
+    tail: () => [...new Set(errTail.split('\n').map((l) => l.trim()).filter(Boolean).reverse())].slice(0, 2).reverse().join(' | ').slice(0, 300),
+    close() {
+      const kill = (sig) => { try { if (p.pid && process.platform !== 'win32') process.kill(-p.pid, sig); else p.kill(sig); } catch { /* already gone */ } };
+      try { p.stdin.end(); } catch { /* already gone */ }
+      kill('SIGTERM'); setTimeout(() => kill('SIGKILL'), 3000).unref();
+      p.stdout.destroy(); p.stderr.destroy();
+      OPEN.delete(me);
+    },
   };
+  OPEN.add(me);
   return me;
 }
 const alzaAvail = (a) => { const s = String(a || '').toLowerCase(); if (!s) return null; if (/in stock|limited/.test(s)) return 'in'; if (/preorder/.test(s)) return 'pre'; if (/out of stock|discontinued|not purchasable/.test(s)) return 'out'; return 'order'; };
@@ -124,8 +148,11 @@ async function syncAlza(st, eans, names) {
   if (!mcp) throw new Error('alza-mcp-community could not be started');
   log(`Alza: ${mcp.info?.name || 'the Alza MCP server'} ${mcp.info?.version || ''} started`.replace(/\s+started$/, ' started'));
   const items = [];
+  const run = { tried: 0, note: '' };
+  let slow = 0;
   try {
     for (const ean of eans) {
+      run.tried++;
       const link = st.links?.[`alza|${ean}`];
       if (link?.none) continue;
       const ours = names.get(ean) || '';
@@ -137,19 +164,24 @@ async function syncAlza(st, eans, names) {
           // new goods only: Alza also lists unpacked and used pieces under the same model
           p = list.find((x) => !x.condition && !usedReason({ name: x.name, url: x.url }) && /oppo/i.test(x.name) && sameModel(ours, x.name)) || null;
         }
+        slow = 0;
         if (!p || p.price == null) { log(`Alza: ${ours || ean} not found`); continue; }
         const url = cleanUrl(p.url);
         if (!ownsUrl(shop, url)) { log(`Alza: ${p.name}: unexpected link ${url}`); continue; }
         items.push({ ean, url, code: p.code, name: p.name, price: p.price, promoPrice: p.priceNow, promoCode: p.promoCode, avail: alzaAvail(p.availability) });
         log(`Alza: ${p.name} ${p.price} Kč${p.promoCode ? ` (${p.priceNow} with ${p.promoCode})` : ''}, ${p.availability || '?'}`);
       } catch (e) {
-        log(`Alza: ${ours || ean}: ${e.message}`);
+        const tail = mcp.tail();
+        log(`Alza: ${ours || ean}: ${e.message}${tail ? ` (the Alza server said: ${tail})` : ''}`);
         if (link?.url) items.push({ ean, url: link.url, err: e.message });
-        if (/cloudflare|challenge/i.test(e.message)) { log('Alza: Cloudflare stopped the browser; trying again tomorrow.'); break; }
+        if (/cloudflare|challenge|captcha|blocked|403/i.test(e.message + ' ' + tail)) { run.note = 'Alza stopped the browser (Cloudflare check); trying again tomorrow.'; log(`Alza: ${run.note}`); break; }
+        // three in a row with no answer: Alza isn't answering the browser today, so stop instead of waiting hours
+        if (/took too long/.test(e.message) && ++slow >= 3) { run.note = `Alza didn't answer the browser (3 products in a row took over 90 s)${tail ? `; the Alza server said: ${tail}` : ''}. Trying again tomorrow.`; log(`Alza: ${run.note}`); break; }
       }
     }
-    await alzaCodes(mcp, items);
+    if (!slow) await alzaCodes(mcp, items);
   } finally { mcp.close(); }
+  items.run = run;
   return items;
 }
 // Prices with a discount code ("cena s kódem"): product details carry the shelf price only; alza-mcp-community's
@@ -196,14 +228,17 @@ async function main() {
   for (const [id, fn] of [['alza', syncAlza]]) {
     if (ONLY && ONLY !== id) continue;
     if (id === 'alza' && !ALZA_ON) { log('alza: off (set ALZA_MCP=1 to read Alza through alza-mcp-community)'); continue; }
-    let items = [];
-    try { items = await fn(st, eans, names); }
-    catch (e) { log(`${id}: stopped: ${e.message}`); continue; }
+    let items = [], note = '';
+    try { items = await fn(st, eans, names); note = items.run?.note || ''; }
+    catch (e) { note = e.message; log(`${id}: stopped: ${e.message}`); }
     const ok = items.filter((i) => !i.err).length;
     if (DRY) { log(`${id}: ${ok} prices (dry run, nothing sent)`); continue; }
-    if (!items.length) { log(`${id}: nothing to send`); continue; }
-    const r = await api(cookie, { op: 'ingest', shop: id, items, agent: `shop-sync on ${hostname()}` });
-    log(`${id}: sent ${items.length}, saved ${r.saved}`);
+    // every run is reported, also one that found nothing, so the dashboard shows why
+    if (!ok && !note) note = `None of the ${eans.length} products was found on Alza.`;
+    const r = await api(cookie, { op: 'ingest', shop: id, items, agent: `shop-sync on ${hostname()}`, run: { tried: items.run?.tried ?? 0, ok, note } });
+    log(`${id}: sent ${items.length}, saved ${r.saved}${note ? ` (${note})` : ''}`);
   }
 }
-main().catch((e) => { console.error(e.message || e); process.exit(1); });
+// whatever is still open (a browser that didn't close), the run ends here, so tomorrow's run can start
+const STOP = setTimeout(() => { log('stopped after 90 minutes'); process.exit(1); }, 90 * 60000); STOP.unref();
+main().then(() => process.exit(0), (e) => { console.error(e.message || e); process.exit(1); });
