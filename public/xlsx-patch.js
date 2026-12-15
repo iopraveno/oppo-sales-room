@@ -1,6 +1,6 @@
 // Edits the team's own Runrates workbook directly in its XML, so everything else in it stays exactly
 // as they built it: DOS sheets, PSI Data formulas, Mapping, colours, filters, frozen panes.
-// Only the partner Source sheets get rows: the weeks the dashboard has that the workbook doesn't
+// The partner Source sheets get rows: the weeks the dashboard has that the workbook doesn't
 // (or has with different numbers) are written in that sheet's own column layout.
 // Needs fflate (window.fflate). Works the same in the browser and in Node (for tests).
 (function (root) {
@@ -72,11 +72,48 @@
     return `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${encode(v)}</t></is></c>`;
   }
 
-  // plan: [{ name, weekCol, replace: [weekCode…], rows: [[value…]] }]
+  // Rows of our own in a sheet full of formulas (PSI Data): our earlier rows (keyOf gives them a key) are
+  // rewritten in place, or blanked when they're gone; new ones go after the last row. No other row moves,
+  // so every formula keeps pointing where it did. p: { name, upsert: true, firstRow, keyOf(values), rows: [{ key, cells }] }
+  function upsertXml(book, path, p) {
+    const xml = book.text(path);
+    const m = /<sheetData>([\s\S]*?)<\/sheetData>/.exec(xml); if (!m) return xml;
+    const rows = [...m[1].matchAll(ROW_RE)].map((x) => x[0]);
+    const rowNo = (row) => +(attrs(/<row\b[^>]*?>/.exec(row)?.[0] || '').r || 0);
+    // the look of a data row: the styles of the last row that has the most cells
+    let styles = [], best = 0;
+    for (const row of rows.slice(-50)) { const c = cellsOf(row, book.ss); const n = c.filter(Boolean).length; if (rowNo(row) >= p.firstRow && n >= best) { best = n; styles = c.map((x) => x && x.s); } }
+    const want = new Map(p.rows.map((r) => [r.key, r]));
+    const rowXml = (n, cells) => { let out = ''; cells.forEach((v, i) => { if (v != null && v !== '') out += cellXml(i, n, v, styles[i]); }); return `<row r="${n}">${out}</row>`; };
+    let maxR = 0, maxCol = 0; const out = [];
+    for (const row of rows) {
+      const r = rowNo(row); if (r > maxR) maxR = r;
+      if (r >= p.firstRow) {
+        const key = p.keyOf(cellsOf(row, book.ss).map((c) => (c ? c.v : null)));
+        if (key != null) {
+          const w = want.get(key);
+          out.push(w ? rowXml(r, w.cells) : `<row r="${r}"/>`);
+          want.delete(key); continue;
+        }
+      }
+      out.push(row);
+    }
+    for (const w of want.values()) { maxR++; out.push(rowXml(maxR, w.cells)); }
+    for (const r of p.rows) maxCol = Math.max(maxCol, r.cells.length - 1);
+    let next = xml.slice(0, m.index) + `<sheetData>${out.join('')}</sheetData>` + xml.slice(m.index + m[0].length);
+    next = next.replace(/<dimension ref="([A-Z]+)1:([A-Z]+)\d+"\s*\/>/, (_, a, b) => `<dimension ref="${a}1:${colNum(b) >= maxCol ? b : colLet(maxCol)}${maxR}"/>`);
+    // the filter on the header row covers the new rows too
+    next = next.replace(/(<autoFilter\b[^>]*?\bref="[A-Z]+\d+:[A-Z]+)(\d+)"/, (all, a, n) => (+n < maxR ? `${a}${maxR}"` : all));
+    return next;
+  }
+
+  // plan: [{ name, weekCol, replace: [weekCode…], rows: [[value…]] }] or an upsert (see upsertXml)
   function write(book, plan) {
     const files = { ...book.files };
     for (const p of plan) {
-      const path = book.sheets[p.name]; if (!path || (!p.rows.length && !p.replace.length)) continue;
+      const path = book.sheets[p.name]; if (!path) continue;
+      if (p.upsert) { files[path] = te.encode(upsertXml(book, path, p)); continue; }
+      if (!p.rows.length && !p.replace.length) continue;
       const xml = book.text(path);
       const m = /<sheetData>([\s\S]*?)<\/sheetData>/.exec(xml); if (!m) continue;
       const drop = new Set(p.replace);

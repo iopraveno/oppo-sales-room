@@ -5,6 +5,8 @@
 //   POST /api/warehouse {op:'clear', account}               -> forget one account's stock
 //   POST /api/warehouse {op:'prices', prices}               -> retail prices per EAN, sent by the sales dashboard
 //   POST /api/warehouse {op:'price', key, price}            -> a retail price typed in for one item (null clears it)
+//   GET  /api/warehouse?what=sp      -> SP: our own stock per EAN (B2C + B2B together), one reading per day, for the
+//                                       sales room's partner breakdown and the PSI Data sheet
 //   GET  with "Authorization: Bearer <CRON_SECRET>"         -> the daily cron runs a sync
 // Retail value = stock × a price typed in on the page, otherwise the OPPO e-shop price (the price checker's daily
 // e-shop reading by EAN), otherwise the price the sales dashboard worked out (oppo.com store price, then RRP).
@@ -36,6 +38,25 @@ async function load() {
 // every save gets the next revision, so the page can ignore an answer older than what it already shows
 const save = (st) => { st.rev = (st.rev || 0) + 1; return writeBytes(FILE, Buffer.from(JSON.stringify(st)), 'application/json'); };
 async function mutate(fn) { const st = await load(); await fn(st); await save(st); return st; }
+
+// SP = all stock on hand in Depoto (B2C + B2B) per EAN. The last reading of each day (Prague time) is kept,
+// so the sales room can show the stock at the end of each week.
+const pragueDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+function spNow(st) {
+  const q = {};
+  for (const a of Object.values(st.accounts || {})) for (const it of a.items || []) {
+    if (!/^\d{6,14}$/.test(it.ean || '')) continue;
+    const n = (it.depots || []).reduce((s, d) => s + (+d.stock || 0), 0);
+    if (n) q[it.ean] = (q[it.ean] || 0) + n;
+  }
+  return q;
+}
+function snapshot(st) {
+  st.snaps ||= {};
+  st.snaps[pragueDay()] = { at: new Date().toISOString(), q: spNow(st) };
+  const days = Object.keys(st.snaps).sort();
+  for (const d of days.slice(0, Math.max(0, days.length - 420))) delete st.snaps[d];
+}
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const cleanEan = (v) => { const s = String(v ?? '').trim().replace(/\.0+$/, ''); return /^\d{8,14}$/.test(s) ? s : (/^\d+(?:\.\d+)?e\+?\d+$/i.test(s) ? String(Math.round(+s)) : s); };
@@ -85,6 +106,7 @@ async function sync() {
       if (x.err) { a.error = x.err; a.errorAt = new Date().toISOString(); continue; }
       st.accounts[x.id] = { items: x.r.items, at: x.r.at, source: 'api' };
     }
+    if (res.some((x) => !x.err)) snapshot(st);
   });
   return { ok: res.some((x) => !x.err), read: res.map((x) => ({ account: x.id, items: x.r?.items.length ?? null, error: x.err || null })), st };
 }
@@ -114,7 +136,14 @@ function fromRows(rows) {
 
 export async function GET(request) {
   if (!storeReady()) return json({ error: 'No Blob store is connected to this Vercel project yet.' }, 503);
-  if (isCron(request)) return json(await sync());
+  if (isCron(request)) { const { st, ...out } = await sync(); return json(out); }
+  if (new URL(request.url).searchParams.get('what') === 'sp') {
+    const st = await load();
+    const snaps = { ...(st.snaps || {}) };
+    // stock from before the daily readings started counts as today's reading
+    if (!Object.keys(snaps).length && Object.keys(st.accounts).length) snaps[pragueDay()] = { at: new Date().toISOString(), q: spNow(st) };
+    return json({ snaps });
+  }
   return json(await publicState(await roleOf(request)));
 }
 
@@ -135,12 +164,12 @@ export async function POST(request) {
     if (!Array.isArray(body.rows) || !body.rows.length) return json({ error: 'The file has no rows.' }, 400);
     const items = fromRows(body.rows);
     if (!items.length) return json({ error: 'No SKU with a name, EAN or code was found in the file.' }, 400);
-    const st = await mutate((st) => { st.accounts[acc.id] = { items, at: new Date().toISOString(), source: 'file', file: String(body.file || '').slice(0, 120) }; });
+    const st = await mutate((st) => { st.accounts[acc.id] = { items, at: new Date().toISOString(), source: 'file', file: String(body.file || '').slice(0, 120) }; snapshot(st); });
     return json({ ok: true, items: items.length, state: await publicState(role, st) });
   }
   if (body.op === 'clear') {
     if (!acc) return json({ error: 'Pick the account (B2C or B2B).' }, 400);
-    const st = await mutate((st) => { delete st.accounts[acc.id]; });
+    const st = await mutate((st) => { delete st.accounts[acc.id]; snapshot(st); });
     return json({ ok: true, state: await publicState(role, st) });
   }
   if (body.op === 'price') {

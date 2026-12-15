@@ -949,6 +949,16 @@ async function pwPost(body){
 async function loadPW(){try{const r=await fetch('/api/pricewatch',{cache:'no-store'});const j=await r.json().catch(()=>({}));if(r.ok){S.pw.st=j;S.pw.err=''}else S.pw.err=j.error||('HTTP '+r.status)}catch(e){S.pw.err='The price checker could not be loaded.'}
   if(S.pw.st){await pwSyncProducts().catch(()=>{});await pwAutoPair().catch(()=>{})}
   pwBadge();if(S.tab==='prices')renderPW();whSend()}
+// SP: our own stock in Depoto (the warehouse page, B2C + B2B together), one reading per day.
+// A week's SP stock = the last reading inside that week, otherwise the first one in the three days after it.
+let spP=null;const spLoad=()=>spP||(spP=fetch('/api/warehouse?what=sp',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{S.sp=j&&Object.keys(j.snaps||{}).length?j:null;S.spW=new Map();return S.sp}).catch(()=>null));
+const ymdU=d=>d.toISOString().slice(0,10);
+function spWeek(w){if(!S.sp)return null;if(S.spW.has(w))return S.spW.get(w);const days=Object.keys(S.sp.snaps).sort();const m=wkMon(w).getTime(),D=n=>ymdU(new Date(m+n*864e5));
+  let k=null;for(const d of days)if(d>=D(0)&&d<=D(6))k=d;if(!k)k=days.find(d=>d>=D(7)&&d<=D(9))||null;
+  const r=k?{day:k,q:S.sp.snaps[k].q||{}}:null;S.spW.set(w,r);return r}
+// SP units of these EANs in week w (null: no reading for that week)
+const spAt=(eans,w)=>{const r=spWeek(w);if(!r)return null;let n=0;for(const e of eans)n+=r.q[e]||0;return {n,day:r.day}};
+
 // The warehouse page values stock at these prices; it can't open the sales data itself, so we send them over.
 // Same price as the Prices tab shows for the model (OPPO e-shop price, RRP only where the e-shop has none),
 // for every EAN of that model, and for warehouse items we don't know by EAN, the same model found by name.
@@ -1142,7 +1152,8 @@ function openDrawer(ean){
    <h3>Weekly sell-out by partner</h3><div class="chart" style="height:250px"><div class="ch" id="chDw"></div></div>
    <h3>Channel stock</h3><div class="chart" style="height:170px"><div class="ch" id="chDw2"></div></div>
    <h3>By partner, last 6 weeks</h3><p class="note" style="margin:-4px 0 8px">Days of stock = the partner's stock ÷ its ${rrN()}-week runrate × 7 (distributors: sell-through). The total adds up the retail sell-out; its stock includes the distributors.</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Partner</th>${W6.map(w=>`<th class="r">${esc(wkL(w))}</th>`).join('')}<th class="r">Days of stock</th><th class="r">Stock</th></tr></thead><tbody>${parts.map(id=>{const dist=PBY[id].kind==='dist';const flow=w=>{const x=f.filter(y=>y.p===id&&y.w===w);return x.length?sum(x.map(y=>(dist?y.st:y.so)||0)):null};const st=sum(f.filter(x=>x.p===id&&x.w===w0).map(x=>x.inv||0));const prr=sum(lastN(w0).map(w=>flow(w)||0))/rrN();
-     return `<tr><td><span class="sw2" style="background:${pColor(id)}"></span>${esc(id)}${dist?' <span class="muted">(sell-through)</span>':''}</td>${W6.map(w=>{const v=flow(w);return `<td class="r">${v==null?'<span class="muted">–</span>':fmt(v)}</td>`}).join('')}<td class="r">${dCell(st,prr)}</td><td class="r">${fmt(st)}</td></tr>`}).join('')}<tr class="tot"><td><b>Total</b> <span class="muted">(sell-out)</span></td>${W6.map(w=>`<td class="r"><b>${fmt(so(w))}</b></td>`).join('')}<td class="r"><b>${dCell(stock,rr)}</b></td><td class="r"><b>${fmt(stock)}</b></td></tr></tbody></table></div>
+     return `<tr><td><span class="sw2" style="background:${pColor(id)}"></span>${esc(id)}${dist?' <span class="muted">(sell-through)</span>':''}</td>${W6.map(w=>{const v=flow(w);return `<td class="r">${v==null?'<span class="muted">–</span>':fmt(v)}</td>`}).join('')}<td class="r">${dCell(st,prr)}</td><td class="r">${fmt(st)}</td></tr>`}).join('')}<tr class="tot"><td><b>Total</b> <span class="muted">(sell-out)</span></td>${W6.map(w=>`<td class="r"><b>${fmt(so(w))}</b></td>`).join('')}<td class="r"><b>${dCell(stock,rr)}</b></td><td class="r"><b>${fmt(stock)}</b></td></tr>${S.sp?(()=>{const x=spAt(eans,w0);
+     return `<tr class="sp"><td><span class="sw2" style="background:${P.fg2}"></span>SP <span class="muted">(Depoto stock)</span></td>${W6.map(w=>{const v=spAt(eans,w);return `<td class="r muted" title="${v?'SP stock '+esc(v.day):'No warehouse reading for this week'}">${v?fmt(v.n):'–'}</td>`}).join('')}<td class="r"><span class="muted">–</span></td><td class="r" title="${x?'Reading of '+esc(x.day):'No warehouse reading for '+esc(wkL(w0))}">${x?fmt(x.n):'<span class="muted">–</span>'}</td></tr>`})():''}</tbody></table></div>${S.sp?`<p class="note" style="margin:6px 0 0">SP = our own stock in Depoto, B2C and B2B together, at the end of each week (weekly cells show stock, not sales). It's not part of the total.</p>`:''}
    ${promos.length?`<h3>Promotions</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Channel</th><th class="r">Local RRP</th><th class="r">Promo RRP</th><th class="r">SOA</th><th>Period</th></tr></thead><tbody>${promos.map(pr=>`<tr><td>${esc(pr.ch)}</td><td class="r">${fmt(pr.local)}</td><td class="r">${fmt(pr.promo)}</td><td class="r">${fmt(pr.soa)}</td><td>${esc(pr.period)}</td></tr>`).join('')}</tbody></table></div>`:''}`;
   $('#drawer').classList.add('on');$('#drawer').setAttribute('aria-hidden','false');
   requestAnimationFrame(()=>{const sp=SOP.filter(id=>f.some(x=>x.p===id&&x.so));
@@ -1218,6 +1229,18 @@ async function buildFromTemplate(bytes){
         if(real&&!known.has(P.id+'|'+f.ean))report.unknown.set(P.id+'|'+f.ean,`${P.id}: ${p.display||nm}`)}
       report.weeks.push(`${P.id} ${wkL(w)}${t?' (replaced)':''}`)}
     if(replace.length||rows.length)plan.push({name:P.sheet,weekCol:wc,replace,rows})}
+  // SP (our Depoto stock) in PSI Data: Partner SP, Type_1 W/H, one row per EAN, stock in the week columns.
+  // W/H and not INV, so the DOS sheets (they add up INV rows) keep counting channel stock only.
+  if(S.sp&&X.sheets['PSI Data']){const T=XlsxPatch.read(X,'PSI Data');const xml=X.text(X.sheets['PSI Data']);
+    const pre={};for(const m of xml.matchAll(/"(\d\d)"&amp;([A-Z]+)\$1/g))pre[m[1]]=(pre[m[1]]||0)+1;const yy=Object.entries(pre).sort((a,b)=>b[1]-a[1])[0]?.[0];
+    const colY={};for(const m of xml.matchAll(/"(\d\d)"&amp;([A-Z]+)\$1/g))colY[m[2]]??=m[1];
+    const wcols=[];T.header.forEach((h,i)=>{const m=/^W(\d{1,2})$/.exec(String(h).trim());const y=colY[XlsxPatch.colLet(i)]||yy;if(m&&y)wcols.push([i,(+y)*100+(+m[1])])});
+    const eanC=T.header.findIndex(h=>/^ean/i.test(String(h).trim()));
+    if(wcols.length&&eanC>5){const info=new Map();for(const r of T.rows){const e=eanOf(r[eanC]);if(e&&r[4]&&!info.has(e))info.set(e,{type:r[3],model:r[4]})}
+      const rows=[];const eans=new Set();for(const [,w] of wcols){const x=spWeek(w);if(x)for(const e of Object.keys(x.q))eans.add(e)}
+      for(const e of eans){if(!S.products.has(e))continue;const p=S.products.get(e);const i=info.get(e)||{};const cells=[];cells[0]='CZ';cells[1]='Warehouse';cells[2]='SP';cells[3]=i.type||p.type||'';cells[4]=i.model||p.model||p.display;cells[5]='W/H';
+        let any=false;for(const [c,w] of wcols){const x=spWeek(w);if(x&&e in x.q){cells[c]=x.q[e];any=true}}if(!any)continue;cells[eanC]=Number(e);rows.push({key:'SP|'+e,cells})}
+      plan.push({name:'PSI Data',upsert:true,firstRow:6,keyOf:v=>String(v[2]??'').trim()==='SP'&&String(v[5]??'').trim()==='W/H'?'SP|'+eanOf(v[eanC]):null,rows});report.sp=rows.length}}
   const out=XlsxPatch.write(X,plan);
   return {blob:new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),report};
 }
@@ -1230,9 +1253,11 @@ async function buildExcel(){
   const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
   const monL=k=>{const m=wkMon(k),e=new Date(m.getTime()+6*864e5);const a=MON[m.getUTCMonth()],b=MON[e.getUTCMonth()];return a===b?a:a+'/'+b};
   const fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});const HEAD=fill('FF0A6B3D'),BLOCK=fill('FFE8EFEA'),WHITE={color:{argb:'FFFFFFFF'},bold:true};
-  const agg=new Map();
-  for(const f of S.facts.values()){const i=wi.get(f.w);if(i==null)continue;let a=agg.get(f.ean);if(!a){a={si:Array(NW).fill(0),inv:Array(NW).fill(0),so:Array(NW).fill(0),st:Array(NW).fill(0)};agg.set(f.ean,a)}
+  const agg=new Map();const A0=()=>({si:Array(NW).fill(0),inv:Array(NW).fill(0),so:Array(NW).fill(0),st:Array(NW).fill(0),wh:Array(NW).fill(0)});
+  for(const f of S.facts.values()){const i=wi.get(f.w);if(i==null)continue;let a=agg.get(f.ean);if(!a){a=A0();agg.set(f.ean,a)}
     if(PBY[f.p].kind==='dist'){a.si[i]+=f.si||0;a.st[i]+=f.st||0}else a.so[i]+=f.so||0;a.inv[i]+=f.inv||0}
+  // SP (our Depoto stock) goes in the W/H Stock rows
+  const spE=new Map();W.forEach((w,i)=>{const r=spWeek(w);if(!r)return;for(const [e,n] of Object.entries(r.q)){if(!S.products.has(e))continue;let a=agg.get(e);if(!a){a=A0();agg.set(e,a)}a.wh[i]+=n;let v=spE.get(e);if(!v)spE.set(e,v=Array(NW).fill(null));v[i]=n}});
   const L=c=>colL(c-1);const lastCol=C0+NW-1;
   const dosVal=(stock,so,i)=>{const s=so.slice(Math.max(0,i-3),i+1);const avg=sum(s)/s.length;return avg?stock[i]/avg*7:0};
   const ROWS=['Sell In','Stock','Sell-Out','Dos','Sell Through','W/H Stock'];
@@ -1243,11 +1268,11 @@ async function buildExcel(){
     W.forEach((w,i)=>{const c=C0+i;ws.getCell(1,c).value=`W${w%100}`;ws.getCell(2,c).value=monL(w);const m=wkMon(w);const d=ws.getCell(3,c);d.value=new Date(Date.UTC(m.getUTCFullYear(),m.getUTCMonth(),m.getUTCDate()));d.numFmt='d.m.'});
     for(let c=1;c<=lastCol;c++){const h=ws.getCell(1,c);h.fill=HEAD;h.font=WHITE;h.alignment={horizontal:'center'};ws.getCell(2,c).font={color:{argb:'FF5B615B'},size:9};ws.getCell(2,c).alignment={horizontal:'center'};ws.getCell(3,c).font={color:{argb:'FF5B615B'},size:9};ws.getCell(3,c).alignment={horizontal:'center'}}
     const models=new Map();for(const p of S.products.values()){if(p.type!==cat||!agg.has(p.ean))continue;const k=p.model||p.display;if(!models.has(k))models.set(k,[]);models.get(k).push(p.ean)}
-    const first=12;let r=first;const tot={si:Array(NW).fill(0),inv:Array(NW).fill(0),so:Array(NW).fill(0),st:Array(NW).fill(0)};
+    const first=12;let r=first;const tot=A0();
     for(const [m,eans] of models){
-      const d={si:Array(NW).fill(0),inv:Array(NW).fill(0),so:Array(NW).fill(0),st:Array(NW).fill(0)};for(const e of eans){const a=agg.get(e);for(const k of Object.keys(d))a[k].forEach((v,i)=>{d[k][i]+=v;tot[k][i]+=v})}
+      const d=A0();for(const e of eans){const a=agg.get(e);for(const k of Object.keys(d))a[k].forEach((v,i)=>{d[k][i]+=v;tot[k][i]+=v})}
       ws.getCell(r,1).value='OM';ws.getCell(r,2).value=m;for(let c=1;c<=lastCol;c++){ws.getCell(r,c).fill=BLOCK;ws.getCell(r,c).font={bold:true}}
-      const map={'Sell In':d.si,'Stock':d.inv,'Sell-Out':d.so,'Sell Through':d.st};
+      const map={'Sell In':d.si,'Stock':d.inv,'Sell-Out':d.so,'Sell Through':d.st,'W/H Stock':d.wh};
       ROWS.forEach((lbl,j)=>{const rr=r+1+j;ws.getCell(rr,2).value=lbl;
         if(map[lbl])map[lbl].forEach((v,i)=>{if(v||lbl==='Sell-Out')ws.getCell(rr,C0+i).value=v});
         if(lbl==='Dos')W.forEach((_,i)=>{const c=C0+i;const cell=ws.getCell(rr,c);cell.value={formula:`IFERROR(${L(c)}${r+2}/AVERAGE(${L(Math.max(C0,c-3))}${r+3}:${L(c)}${r+3})*7,0)`,result:Math.round(dosVal(d.inv,d.so,i)*10)/10};cell.numFmt='0';cell.font={color:{argb:'FF5B615B'}}});
@@ -1255,7 +1280,7 @@ async function buildExcel(){
       r+=8}
     const lastRow=Math.max(r-1,first);
     ws.getCell(4,1).value='OM';ws.getCell(4,2).value='OPPO Total';for(let c=1;c<=lastCol;c++){ws.getCell(4,c).fill=fill('FFD3E6DA');ws.getCell(4,c).font={bold:true}}
-    const tmap={'Sell In':tot.si,'Stock':tot.inv,'Sell-Out':tot.so,'Sell Through':tot.st,'W/H Stock':Array(NW).fill(0)};
+    const tmap={'Sell In':tot.si,'Stock':tot.inv,'Sell-Out':tot.so,'Sell Through':tot.st,'W/H Stock':tot.wh};
     ROWS.forEach((lbl,j)=>{const rr=5+j;ws.getCell(rr,2).value=lbl;ws.getCell(rr,2).font={bold:true};
       W.forEach((_,i)=>{const c=C0+i;const cell=ws.getCell(rr,c);if(lbl==='Dos'){cell.value={formula:`IFERROR(${L(c)}6/AVERAGE(${L(Math.max(C0,c-3))}7:${L(c)}7)*7,0)`,result:Math.round(dosVal(tot.inv,tot.so,i)*10)/10};cell.numFmt='0'}else cell.value={formula:`SUMIF($B$${first}:$B$${lastRow},"${lbl}",${L(c)}$${first}:${L(c)}$${lastRow})`,result:tmap[lbl][i]};cell.font={bold:true}});
       if(['Sell In','Sell-Out','Sell Through'].includes(lbl))ws.getCell(rr,3).value={formula:`SUM(${L(C0)}${rr}:${L(lastCol)}${rr})`,result:sum(tmap[lbl])}});
@@ -1277,6 +1302,7 @@ async function buildExcel(){
   for(const pid of PIDS){const kind=PBY[pid].kind;const byE=new Map();for(const f of S.facts.values())if(f.p===pid&&wi.has(f.w)){let a=byE.get(f.ean);if(!a){a={si:Array(NW).fill(null),inv:Array(NW).fill(null),so:Array(NW).fill(null)};byE.set(f.ean,a)}const i=wi.get(f.w);if(f.si!=null)a.si[i]=f.si;if(f.inv!=null)a.inv[i]=f.inv;const s=kind==='dist'?f.st:f.so;if(s!=null)a.so[i]=s}
     for(const [ean,a] of byE){const p=S.products.get(ean)||{};const lab=[['SI',a.si],['INV',a.inv],[kind==='dist'?'ST':'SO',a.so],['DOS',a.inv.map((v,i)=>{const s=a.so.slice(Math.max(0,i-3),i+1).map(x=>x||0);const av=sum(s)/s.length;return v&&av?Math.round(v/av*7*10)/10:null})]];
       for(const [t,vals] of lab){const row=psi.getRow(pr++);row.values=['CZ',KINDL[kind],pid,p.type||'',p.model||p.display||ean,t,...vals.map(v=>v==null?null:v),ean.startsWith('x:')?null:ean]}}}
+  for(const [ean,v] of spE){const p=S.products.get(ean)||{};psi.getRow(pr++).values=['CZ','Warehouse','SP',p.type||'',p.model||p.display||ean,'W/H',...v,ean]}
   psi.autoFilter={from:{row:5,column:1},to:{row:pr-1,column:6}};
   // weekly totals
   const T=W.filter(w=>w<=w0).map(w=>{const t=totals(w);const by={};each(f=>{if(f.w===w)by[f.p]=(by[f.p]||0)+(PBY[f.p].kind==='dist'?f.st||0:f.so||0)});return {w,t,by}});T.forEach((x,i)=>{x.rr=sum(T.slice(Math.max(0,i-3),i+1).map(y=>y.t.so))/4});
@@ -1387,9 +1413,9 @@ document.addEventListener('click',e=>{if(!e.target.closest('.search'))$('#sugg')
 document.addEventListener('keydown',e=>{const typing=/input|select|textarea/i.test(document.activeElement.tagName);if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!typing&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!$('#drawer').classList.contains('on')&&S.facts.size){e.preventDefault();stepWeek(e.key==='ArrowLeft'?-1:1);return}if(e.key==='/'&&!typing){e.preventDefault();$('#q').focus()}if(e.key==='Escape'){closeDrawer();$('#mapper').classList.remove('on')}});
 $('#dwClose').onclick=closeDrawer;
 $('#dlBtn').onclick=async()=>{const b=$('#dlBtn');b.disabled=true;const t=b.textContent;b.textContent='Building…';
-  try{const tpl=await templateBytes();const name=`Runrates_OPPO_${wkCode(S.weeks[S.weeks.length-1]||S.f.to)}.xlsx`;
+  try{await spLoad();const tpl=await templateBytes();const name=`Runrates_OPPO_${wkCode(S.weeks[S.weeks.length-1]||S.f.to)}.xlsx`;
     if(tpl){const {blob,report}=await buildFromTemplate(tpl);download(name,blob);const unk=[...report.unknown.values()];
-      toast(report.weeks.length?`Your workbook with ${report.weeks.length} partner-week${report.weeks.length>1?'s':''} added to the Source sheets. Excel recalculates it when it opens.${unk.length?` ${unk.length} product${unk.length>1?'s are':' is'} not in its Mapping yet (see Kontrola nových modelů there): ${unk.slice(0,4).join(', ')}${unk.length>4?'…':''}`:''}`:'Your workbook already had every week; downloaded as it is.',unk.length?12000:5000)}
+      toast((report.weeks.length?`Your workbook with ${report.weeks.length} partner-week${report.weeks.length>1?'s':''} added to the Source sheets. Excel recalculates it when it opens.${unk.length?` ${unk.length} product${unk.length>1?'s are':' is'} not in its Mapping yet (see Kontrola nových modelů there): ${unk.slice(0,4).join(', ')}${unk.length>4?'…':''}`:''}`:report.sp?'Your workbook already had every week.':'Your workbook already had every week; downloaded as it is.')+(report.sp?` SP stock written to PSI Data for ${report.sp} product${report.sp>1?'s':''}.`:''),unk.length?12000:5000)}
     else{const blob=await buildExcel();download(name,blob);toast('Built in the classic layout. Upload the Runrates workbook once more and the download will be your own workbook, updated.',8000)}}
   catch(e){console.error(e);toast('Could not build the Excel: '+(e.message||e),6000)}finally{b.disabled=false;b.textContent=t}};
 $('#copyBtn').onclick=async()=>{const tt=TBL.rrTable;if(!tt)return;const W=rrRows(S.rr.g)[0]?.W||[];const lines=[['Model','Partner','Series','EAN',...W.map(w=>'SO '+wkL(w)),'Runrate','Stock','Distributor stock','Retail stock','Days of stock'].join('\t'),...tt.rows.map(r=>[r.name,r.partner,r.series,r.p.ean,...r.so,r.rr.toFixed(1),r.stock,r.invD,r.invR,r.dos==null||r.dos===Infinity?'':Math.round(r.dos)].join('\t'))].join('\n');try{await navigator.clipboard.writeText(lines);toast(`Copied ${tt.rows.length} rows`)}catch(e){toast('The browser blocked copying')}};
@@ -1414,7 +1440,7 @@ window.addEventListener('resize',layoutSticky);
 window.addEventListener('hashchange',()=>{if(decodeURIComponent(location.hash)===decodeURIComponent(stateHash()))return;readHash();if(S.f.autoTo||!S.weeks.includes(S.f.to)){S.f.to=S.lastSo;S.f.autoTo=true}render()});
 readHash();
 window.__rrApi={process,render,buildExcel,rrRows,eligible,matchName,totals,snapshot};
-(async()=>{const pp=loadPrices();whItems();try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}await pp;process();render();autoPrices();whSend();loadPW()})();
+(async()=>{const pp=loadPrices();whItems();spLoad().then(()=>{if(S.sp&&$('#drawer').classList.contains('on')&&S.dwEan)openDrawer(S.dwEan)});try{await loadBase()}catch(e){if(e.message==='auth')return;console.error(e);S.storeError='The data could not be loaded: '+(e.message||e)}await pp;process();render();autoPrices();whSend();loadPW()})();
 // the Warehouse link sends the current prices first
 document.querySelector('#tabs a.ext')?.addEventListener('click',e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||e.button)return;e.preventDefault();const go=()=>{location.href='/warehouse'};Promise.race([whSend(),new Promise(r=>setTimeout(r,2500))]).then(go,go)});
 
