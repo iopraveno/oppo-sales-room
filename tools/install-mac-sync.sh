@@ -18,16 +18,32 @@ if [[ "${1:-}" == "--remove" ]]; then
   exit 0
 fi
 
-NODE="$(command -v node || true)"
+NODE="${NODE:-$(command -v node || true)}"
 if [[ -z "$NODE" ]]; then
   echo "Node.js is not installed. Install the LTS version from https://nodejs.org and run this again."
   exit 1
 fi
-MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
+major() { "$1" -p 'process.versions.node.split(".")[0]'; }
+MAJOR="$(major "$NODE")"
 if (( MAJOR < 20 )); then
   echo "Node.js $("$NODE" -v) is too old; install version 20 or newer from https://nodejs.org."
   exit 1
 fi
+# Node 25 and newer hang while unpacking the headless browser the Alza reader needs (Playwright 1.59 stops at
+# "extracting archive"), so the shop sync runs on a Node 24 or 22 installed next to it (brew install node@24)
+if (( MAJOR >= 25 )); then
+  for n in /opt/homebrew/opt/node@24/bin/node /usr/local/opt/node@24/bin/node /opt/homebrew/opt/node@22/bin/node /usr/local/opt/node@22/bin/node; do
+    if [[ -x "$n" ]] && (( $(major "$n") < 25 )); then echo "Node $("$NODE" -v) is too new for the Alza reader's browser; the shop sync uses Node $("$n" -v) ($n)."; NODE="$n"; break; fi
+  done
+  if (( $(major "$NODE") >= 25 )); then
+    echo "Node $("$NODE" -v) is too new for the Alza reader: its browser download hangs while unpacking."
+    echo "Install Node 24 next to it and run this again:  brew install node@24"
+    echo "(without Homebrew: the Node 24 LTS installer from https://nodejs.org, or NODE=/path/to/node24 bash $0)"
+    exit 1
+  fi
+fi
+# npm, npx and the browser download below use the same Node as the daily job
+export PATH="$(dirname "$NODE"):$PATH"
 
 mkdir -p "$DIR" "$HOME/Library/LaunchAgents"
 chmod 700 "$DIR"
