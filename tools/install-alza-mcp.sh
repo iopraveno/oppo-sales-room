@@ -20,6 +20,13 @@ trap - EXIT
 # what an install from npm would set up by itself: the Chrome-fingerprint transport (Python) and headless Chromium
 (cd "$DIR" && bash scripts/ensure-cf-venv.sh) || echo "The Python helper was not set up; alza-mcp-community uses its browser instead."
 echo "Downloading its headless Chromium (~90 MB, once) ..."
+# a download that was stopped halfway leaves Playwright's lock behind, and every later install then fails with
+# "An active lockfile is found"; with no Playwright install running, that lock is stale and goes
+PW_DIR="${PLAYWRIGHT_BROWSERS_PATH:-$([[ "$(uname)" == Darwin ]] && echo "$HOME/Library/Caches/ms-playwright" || echo "$HOME/.cache/ms-playwright")}"
+if [[ -e "$PW_DIR/__dirlock" ]] && ! pgrep -f "playwright[^ ]* install" >/dev/null; then
+  echo "Removing a stale lock left by an earlier browser download ($PW_DIR/__dirlock)."
+  rm -rf "$PW_DIR/__dirlock"
+fi
 (cd "$DIR" && ./node_modules/.bin/playwright install chromium --only-shell)
 echo "$COMMIT" > "$DIR/.commit"
 echo "alza-mcp-community is ready: node $DIR/dist/index.js"
