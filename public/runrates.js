@@ -641,9 +641,21 @@ function renderOverview(){
   const s4=new Map();const set4=new Set(l4);each(f=>{if(!set4.has(f.w)||PBY[f.p].kind==='dist')return;const p=S.products.get(f.ean);if(p)s4.set(p.series,(s4.get(p.series)||0)+(f.so||0))});
   $('#subSeries').textContent=`Units in ${wkL(first)}–${wkL(w0)} (the runrate period). Click a series to filter it.`;
   hbar('chSeries',[...s4].filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([label,value])=>({label,value,color:S.f.series===label?'#a7f3d0':P.accent})),{onClick:x=>{S.f.series=S.f.series===x.label?'':x.label;render()}});
-  const sp=new Map();each(f=>{if(f.w===w0&&f.inv)sp.set(f.p,(sp.get(f.p)||0)+f.inv)});
-  $('#subStock').textContent=`Units on hand in ${wkL(w0)}. Click a partner to focus on it.`;
-  hbar('chStock',[...sp].sort((a,b)=>b[1]-a[1]).map(([label,value])=>({label,value,color:pColor(label)})),{onClick:x=>togglePartner(x.label,true),tip:x=>KINDL[PBY[x.label].kind]});
+  // one partner in focus: its stock by SKU (by model in the basic view), otherwise every partner's total
+  {const one=S.f.partners.size===1?[...S.f.partners][0]:null;const box=document.getElementById('chStock').parentElement;const sizeTo=h=>{if(box.style.height!==h+'px'){box.style.height=h+'px';CH.chStock?.resize?.()}};
+   $('#stockBack').hidden=!one;
+   if(one){const by=new Map();each(f=>{if(f.w!==w0||f.p!==one||!(f.inv>0))return;const k=gKey(f.ean);const x=by.get(k)||{ean:f.ean,value:0};x.value+=f.inv;by.set(k,x)});
+     const items=[...by.values()].map(x=>{const p=S.products.get(x.ean);return {label:p?gName(p):x.ean,value:x.value,color:pColor(one),ean:x.ean}}).sort((a,b)=>b.value-a.value||a.label.localeCompare(b.label,'en',{numeric:true}));
+     const tot=sum(items.map(x=>x.value));const unit=basic()?'model':'SKU';
+     $('#stockHead').textContent=`Stock at ${one} by ${unit}`;
+     $('#subStock').textContent=items.length?`${fmt(tot)} units on hand in ${wkL(w0)} across ${fmt(items.length)} ${unit}${items.length===1?'':'s'}. Click one for its details.`:`No stock reported by ${one} in ${wkL(w0)}.`;
+     sizeTo(Math.max(360,items.length*26+16));
+     hbar('chStock',items,{labW:300,onClick:x=>openDrawer(x.ean),tip:x=>`${tot?fmt(x.value/tot*100,x.value/tot<0.1?1:0):0} % of ${one}'s stock${basic()?'':' · EAN '+x.ean}`})}
+   else{const sp=new Map();each(f=>{if(f.w===w0&&f.inv)sp.set(f.p,(sp.get(f.p)||0)+f.inv)});
+     $('#stockHead').textContent='Channel stock by partner';
+     $('#subStock').textContent=`Units on hand in ${wkL(w0)}. Click a partner to see its stock by ${basic()?'model':'SKU'}.`;
+     sizeTo(360);
+     hbar('chStock',[...sp].sort((a,b)=>b[1]-a[1]).map(([label,value])=>({label,value,color:pColor(label)})),{onClick:x=>togglePartner(x.label,true),tip:x=>KINDL[PBY[x.label].kind]})}}
   const TR={Phone:0,Tablet:1,Watch:2,Audio:3,ACC:4};const dv=S.dosv;
   document.querySelectorAll('#dosCat button').forEach(b=>b.classList.toggle('on',b.dataset.c===dv.c));document.querySelectorAll('#dosSort button').forEach(b=>b.classList.toggle('on',b.dataset.s===dv.s));
   const byName=(a,b)=>(TR[a.p.type]??5)-(TR[b.p.type]??5)||a.name.localeCompare(b.name,'en',{numeric:true,sensitivity:'base'});
@@ -664,6 +676,7 @@ function renderOverview(){
 // Chips work like ticks: All = every chip ticked; a click unticks (or ticks back) one. Nothing ticked means All again.
 // Charts and search still focus on one partner (solo).
 function toggleIn(set,all,id){if(!set.size){for(const x of all)if(x!==id)set.add(x)}else{set.has(id)?set.delete(id):set.add(id)}if(set.size===all.length||!set.size)set.clear()}
+document.getElementById('stockBack')?.addEventListener('click',()=>{S.f.partners.clear();render()});
 function togglePartner(id,solo){if(solo){if(S.f.partners.size===1&&S.f.partners.has(id))S.f.partners.clear();else S.f.partners=new Set([id])}else toggleIn(S.f.partners,PIDS,id);render()}
 const spark=a=>{const mx=Math.max(1,...a);const pts=a.map((v,i)=>`${(i*76/(a.length-1)+2).toFixed(1)},${(20-v/mx*17).toFixed(1)}`).join(' ');return `<svg width="80" height="22" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${P.accent}" stroke-width="1.6"/></svg>`};
 const TBL={};
