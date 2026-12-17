@@ -64,6 +64,7 @@ const STAT={crit:'#ff6b6b',good:'#34e89e',ser:'#ffa26b'};
 const DEF_SET={isp:'FAST, NetComp, Alza, Jswin',mp:'PROMO, zánovní, použitý, rozbal, bazar',hura:'BAZ, ROZ',dom:'oppo-aed1.cz, oppo.com',low:14,high:60};
 const S={base:null,meta:null,draft:null,files:[],products:new Map(),facts:new Map(),orders:[],promos:[],ird:[],unm:[],excl:[],newModels:[],src:[],changes:[],
  aliases:{},set:{...DEF_SET},mappers:{},mpMap:{},f:{partners:new Set(),cats:new Set(),series:'',from:null,to:null,q:'',cmp:'prev',range:12,rrw:load('rrw',4)},tab:'overview',weeks:[],rr:{g:'model',s:'all'},batchWeek:null,manual:[]};
+const NONE='__none__'; // in a filter set: nothing chosen (see toggleIn)
 const draft=()=>S.draft||(S.draft={files:[],master:null,manual:[],aliases:{},mappers:{},settings:null});
 const hasDraft=()=>!!S.draft&&(S.draft.files.length||S.draft.master||S.draft.manual.length||Object.keys(S.draft.aliases).length||Object.keys(S.draft.mappers).length||S.draft.settings);
 S.man={p:'Orange',w:null,extra:{}};S.view=load('view','master');S.basic=new Map();S.dosv={c:'all',s:'name'};S.cmpv={g:'model',s:'all'};S.ms={w:4,g:'model'};S.prices={items:[],changes:[],fetchedAt:null};S.rrp=new Map();S.priceRows=[];
@@ -585,23 +586,23 @@ function renderFilters(){
   const ser=[...new Set([...S.products.values()].filter(p=>!p.unmatched).map(p=>p.series))].sort();
   const all=[...S.products.values()].filter(p=>!p.unmatched).length;const shown=[...E.eset].filter(e=>!S.products.get(e)?.unmatched).length;
   const act=S.f.partners.size||S.f.cats.size||S.f.series||S.f.q;const allP=!S.f.partners.size,allC=!S.f.cats.size;
-  $('#filters').innerHTML=`<div class="fgrp"><span>Partners</span><button class="fchip all${allP?' on':''}" data-pall="1" title="${allP?'All partners are shown':'Show all partners again'}">All</button>${PIDS.map(id=>`<button class="fchip${allP||S.f.partners.has(id)?' on':''}" data-p="${esc(id)}" title="${allP||S.f.partners.has(id)?'Click to hide this partner':'Click to show this partner again'}"><i style="background:${pColor(id)}"></i>${esc(id==='Mobil Pohotovost'?'Mobil Poh.':id)}</button>`).join('')}</div>
-   <div class="fgrp"><span>Category</span><button class="fchip all${allC?' on':''}" data-call="1" title="${allC?'All categories are shown':'Show all categories again'}">All</button>${CATS.map(c=>`<button class="fchip${allC||S.f.cats.has(c)?' on':''}" data-c="${c}" title="${allC||S.f.cats.has(c)?'Click to hide this category':'Click to show this category again'}">${c}</button>`).join('')}</div>
+  $('#filters').innerHTML=`<div class="fgrp"><span>Partners</span><button class="fchip all${allP?' on':''}" data-pall="1" title="${allP?'Click to clear every partner, then pick the ones you want':'Show all partners'}">All</button>${PIDS.map(id=>`<button class="fchip${allP||S.f.partners.has(id)?' on':''}" data-p="${esc(id)}" title="${allP||S.f.partners.has(id)?'Click to hide this partner':'Click to show this partner again'}"><i style="background:${pColor(id)}"></i>${esc(id==='Mobil Pohotovost'?'Mobil Poh.':id)}</button>`).join('')}</div>
+   <div class="fgrp"><span>Category</span><button class="fchip all${allC?' on':''}" data-call="1" title="${allC?'Click to clear every category, then pick the ones you want':'Show all categories'}">All</button>${CATS.map(c=>`<button class="fchip${allC||S.f.cats.has(c)?' on':''}" data-c="${c}" title="${allC||S.f.cats.has(c)?'Click to hide this category':'Click to show this category again'}">${c}</button>`).join('')}</div>
    <div class="fgrp"><span>Series</span><select class="sel" id="fSeries" aria-label="Series"><option value="">All series</option>${ser.map(x=>`<option${x===S.f.series?' selected':''}>${esc(x)}</option>`).join('')}</select></div>
    <div class="fgrp"><span>Detail</span><div class="seg sm" id="fView"><button data-view="master" class="${basic()?'':'on'}" title="Every colour on its own row">Master</button><button data-view="basic" class="${basic()?'on':''}" title="Colours of the same model and storage together">Basic</button></div></div>
    <div class="fgrp"><span>Charts</span><div class="seg sm" id="fRange">${RANGES.map(([v,l])=>`<button data-r="${v}" class="${S.f.range===v?'on':''}">${l}</button>`).join('')}</div></div>
-   ${act?`<div class="fsum">${S.f.q?`<button class="fchip on" id="fQ" title="Remove the search">Search: “${esc(S.f.q)}” ✕</button>`:''}<span>Showing <b>${fmt(shown)}</b> of ${fmt(all)} products${S.f.partners.size?`, <b>${S.f.partners.size}</b> of ${nP} partners`:''}</span><button class="fchip" id="fReset">Reset filters</button></div>`:''}`;
-  const bits=[...S.f.partners].concat([...S.f.cats],S.f.series?[S.f.series]:[],S.f.q?[`“${S.f.q}”`]:[]);
+   ${act?`<div class="fsum">${S.f.q?`<button class="fchip on" id="fQ" title="Remove the search">Search: “${esc(S.f.q)}” ✕</button>`:''}<span>Showing <b>${fmt(shown)}</b> of ${fmt(all)} products${S.f.partners.size?`, <b>${cnt(S.f.partners)}</b> of ${nP} partners`:''}${S.f.partners.has(NONE)||S.f.cats.has(NONE)?`. Pick a ${S.f.partners.has(NONE)?'partner':'category'} or click All.`:''}</span><button class="fchip" id="fReset">Reset filters</button></div>`:''}`;
+  const bits=[...S.f.partners].map(x=>x===NONE?'no partners':x).concat([...S.f.cats].map(x=>x===NONE?'no categories':x),S.f.series?[S.f.series]:[],S.f.q?[`“${S.f.q}”`]:[]);
   $('#fAct').innerHTML=bits.length?`<span title="${esc(bits.join(', '))}">Filtered: <b>${esc(bits.length>3?bits.slice(0,2).join(', ')+' +'+(bits.length-2):bits.join(', '))}</b></span><button class="fchip" data-reset="1">Reset</button>`:'';
 }
 // the URL keeps the tab, week, comparison and filters, so a link opens exactly the same view
 function stateHash(){const f=S.f;const q=new URLSearchParams();if(f.to!=null&&!f.autoTo)q.set('w',f.to);if(f.cmp&&f.cmp!=='prev')q.set('vs',f.cmp.replace('wk:',''));if(f.range!==12)q.set('r',f.range);if(rrN()!==4)q.set('rw',rrN());if(spanN()>1)q.set('n',spanN());if(basic())q.set('v','basic');
-  if(f.partners.size)q.set('p',[...f.partners].join(','));if(f.cats.size)q.set('c',[...f.cats].join(','));if(f.series)q.set('s',f.series);if(f.q)q.set('q',f.q);const t=q.toString();return '#'+S.tab+(t?'?'+t:'')}
+  if(f.partners.size)q.set('p',f.partners.has(NONE)?'none':[...f.partners].join(','));if(f.cats.size)q.set('c',f.cats.has(NONE)?'none':[...f.cats].join(','));if(f.series)q.set('s',f.series);if(f.q)q.set('q',f.q);const t=q.toString();return '#'+S.tab+(t?'?'+t:'')}
 function writeHash(){const h=stateHash();if(decodeURIComponent(location.hash)!==decodeURIComponent(h))try{history.replaceState(null,'',h)}catch(e){}}
 function readHash(){const [t,qs]=location.hash.slice(1).split('?');if(TABS.includes(t))S.tab=t;const q=new URLSearchParams(qs||'');const f=S.f;
   if(q.has('w')){f.to=+q.get('w');f.autoTo=false}else f.autoTo=true;
   const v=q.get('vs');f.cmp=v?(/^\d{4}$/.test(v)?'wk:'+v:v):'prev';f.range=q.has('r')?(+q.get('r')||0):12;f.span=q.has('n')?Math.max(1,Math.min(26,+q.get('n')||1)):1;if(q.has('rw'))f.rrw=Math.max(1,Math.min(26,+q.get('rw')||4));if(q.has('v'))S.view=q.get('v')==='basic'?'basic':'master';
-  f.partners=new Set((q.get('p')||'').split(',').filter(x=>PIDS.includes(x)));f.cats=new Set((q.get('c')||'').split(',').filter(x=>CATS.includes(x)));f.series=q.get('s')||'';f.q=q.get('q')||''}
+  f.partners=q.get('p')==='none'?new Set([NONE]):new Set((q.get('p')||'').split(',').filter(x=>PIDS.includes(x)));f.cats=q.get('c')==='none'?new Set([NONE]):new Set((q.get('c')||'').split(',').filter(x=>CATS.includes(x)));f.series=q.get('s')||'';f.q=q.get('q')||''}
 const delta=(c,label)=>c==null||!isFinite(c)?'':`<span class="${c>=0?'up':'down'}">${c>=0?'▲':'▼'} ${fmt(Math.abs(c))}%</span> ${label||''}`;
 function kpi(label,val,note){return `<div class="kpi"><div class="k-label">${esc(label)}</div><div class="k-val">${val}</div><div class="k-note">${note||'&nbsp;'}</div></div>`}
 function renderOverview(){
@@ -642,8 +643,8 @@ function renderOverview(){
   $('#subSeries').textContent=`Units in ${wkL(first)}–${wkL(w0)} (the runrate period). Click a series to filter it.`;
   hbar('chSeries',[...s4].filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([label,value])=>({label,value,color:S.f.series===label?'#a7f3d0':P.accent})),{onClick:x=>{S.f.series=S.f.series===x.label?'':x.label;render()}});
   // one partner in focus: its stock by SKU (by model in the basic view), otherwise every partner's total
-  {const one=S.f.partners.size===1?[...S.f.partners][0]:null;const box=document.getElementById('chStock').parentElement;const sizeTo=h=>{if(box.style.height!==h+'px'){box.style.height=h+'px';CH.chStock?.resize?.()}};
-   $('#stockBack').hidden=!one;
+  {const one=S.f.partners.size===1&&!S.f.partners.has(NONE)?[...S.f.partners][0]:null;const box=document.getElementById('chStock').parentElement;const sizeTo=h=>{if(box.style.height!==h+'px'){box.style.height=h+'px';CH.chStock?.resize?.()}};
+   $('#stockTools').hidden=!one;document.querySelectorAll('#stockView button').forEach(b=>b.classList.toggle('on',b.dataset.view===(basic()?'basic':'master')));
    if(one){const by=new Map();each(f=>{if(f.w!==w0||f.p!==one||!(f.inv>0))return;const k=gKey(f.ean);const x=by.get(k)||{ean:f.ean,value:0};x.value+=f.inv;by.set(k,x)});
      const items=[...by.values()].map(x=>{const p=S.products.get(x.ean);return {label:p?gName(p):x.ean,value:x.value,color:pColor(one),ean:x.ean}}).sort((a,b)=>b.value-a.value||a.label.localeCompare(b.label,'en',{numeric:true}));
      const tot=sum(items.map(x=>x.value));const unit=basic()?'model':'SKU';
@@ -675,8 +676,12 @@ function renderOverview(){
 }
 // Chips work like ticks: All = every chip ticked; a click unticks (or ticks back) one. Nothing ticked means All again.
 // Charts and search still focus on one partner (solo).
-function toggleIn(set,all,id){if(!set.size){for(const x of all)if(x!==id)set.add(x)}else{set.has(id)?set.delete(id):set.add(id)}if(set.size===all.length||!set.size)set.clear()}
+// A filter set: empty = everything shown, NONE = nothing shown (All clicked again), otherwise the ones shown.
+function toggleIn(set,all,id){if(set.has(NONE)){set.clear();set.add(id);return}if(!set.size){for(const x of all)if(x!==id)set.add(x)}else{set.has(id)?set.delete(id):set.add(id)}if(set.size===all.length)set.clear();else if(!set.size)set.add(NONE)}
+const allOrNone=set=>set.size?new Set():new Set([NONE]);
+const cnt=set=>set.has(NONE)?0:set.size;
 document.getElementById('stockBack')?.addEventListener('click',()=>{S.f.partners.clear();render()});
+document.getElementById('stockView')?.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b||S.view===b.dataset.view)return;S.view=b.dataset.view;store('view',S.view);render()});
 function togglePartner(id,solo){if(solo){if(S.f.partners.size===1&&S.f.partners.has(id))S.f.partners.clear();else S.f.partners=new Set([id])}else toggleIn(S.f.partners,PIDS,id);render()}
 const spark=a=>{const mx=Math.max(1,...a);const pts=a.map((v,i)=>`${(i*76/(a.length-1)+2).toFixed(1)},${(20-v/mx*17).toFixed(1)}`).join(' ');return `<svg width="80" height="22" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${P.accent}" stroke-width="1.6"/></svg>`};
 const TBL={};
@@ -1412,7 +1417,7 @@ document.addEventListener('dragover',e=>{e.preventDefault();$('#drop').classList
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#drop').classList.remove('over')});
 document.addEventListener('drop',e=>{e.preventDefault();$('#drop').classList.remove('over');if(e.dataTransfer?.files?.length)handleFiles(e.dataTransfer.files)});
 $('#tabs').onclick=e=>{const a=e.target.closest('a[data-t]');if(a){e.preventDefault();setTab(a.dataset.t)}};
-$('#filters').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.view){S.view=d.view;store('view',S.view);render();return}if(d.p)togglePartner(d.p,false);else if(d.pall){S.f.partners.clear();render()}else if(d.call){S.f.cats.clear();render()}else if(d.c){toggleIn(S.f.cats,CATS,d.c);render()}else if(d.r!=null){S.f.range=+d.r;render()}else if(b.id==='fQ'){S.f.q='';render()}else if(b.id==='fReset'){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';$('#q').value='';render()}};
+$('#filters').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.view){S.view=d.view;store('view',S.view);render();return}if(d.p)togglePartner(d.p,false);else if(d.pall){S.f.partners=allOrNone(S.f.partners);render()}else if(d.call){S.f.cats=allOrNone(S.f.cats);render()}else if(d.c){toggleIn(S.f.cats,CATS,d.c);render()}else if(d.r!=null){S.f.range=+d.r;render()}else if(b.id==='fQ'){S.f.q='';render()}else if(b.id==='fReset'){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';$('#q').value='';render()}};
 $('#filters').onchange=e=>{if(e.target.id==='fSeries'){S.f.series=e.target.value;render()}};
 $('#wSel').onchange=e=>setWeek(+e.target.value);$('#wFrom').onchange=e=>{S.f.span=+e.target.value||1;render()};$('#wPrev').onclick=()=>stepWeek(-1);$('#wNext').onclick=()=>stepWeek(1);$('#cSel').onchange=e=>{S.f.cmp=e.target.value;render()};
 $('#fAct').onclick=e=>{if(e.target.closest('[data-reset]')){S.f.partners.clear();S.f.cats.clear();S.f.series='';S.f.q='';$('#q').value='';render()}};
