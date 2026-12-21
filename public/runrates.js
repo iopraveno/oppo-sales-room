@@ -65,8 +65,8 @@ const DEF_SET={isp:'FAST, NetComp, Alza, Jswin',mp:'PROMO, zánovní, použitý,
 const S={base:null,meta:null,draft:null,files:[],products:new Map(),facts:new Map(),orders:[],promos:[],ird:[],unm:[],excl:[],newModels:[],src:[],changes:[],
  aliases:{},set:{...DEF_SET},mappers:{},mpMap:{},f:{partners:new Set(),cats:new Set(),series:'',from:null,to:null,q:'',cmp:'prev',range:12,rrw:load('rrw',4)},tab:'overview',weeks:[],rr:{g:'model',s:'all'},batchWeek:null,manual:[]};
 const NONE='__none__'; // in a filter set: nothing chosen (see toggleIn)
-const draft=()=>S.draft||(S.draft={files:[],master:null,manual:[],aliases:{},mappers:{},settings:null});
-const hasDraft=()=>!!S.draft&&(S.draft.files.length||S.draft.master||S.draft.manual.length||Object.keys(S.draft.aliases).length||Object.keys(S.draft.mappers).length||S.draft.settings);
+const draft=()=>S.draft||(S.draft={files:[],master:null,manual:[],aliases:{},mappers:{},settings:null,edits:[]});
+const hasDraft=()=>!!S.draft&&(S.draft.files.length||S.draft.master||S.draft.manual.length||(S.draft.edits||[]).length||Object.keys(S.draft.aliases).length||Object.keys(S.draft.mappers).length||S.draft.settings);
 S.man={p:'Orange',w:null,extra:{}};S.view=load('view','master');S.basic=new Map();S.dosv={c:'all',s:'name'};S.cmpv={g:'model',s:'all'};S.ms={w:4,g:'model'};S.prices={items:[],changes:[],fetchedAt:null};S.rrp=new Map();S.priceRows=[];
 window.__rr=S;
 
@@ -370,8 +370,38 @@ function parsePromo(rec){
 /* ================= processing pipeline ================= */
 // Current view = the published dataset (S.base) with the not-yet-published files (S.draft) applied on top.
 function addFact(map,p,w,ean,src){const k=p+'|'+w+'|'+ean;let g=map.get(k);if(!g){g={p,w,ean};map.set(k,g)}for(const fl of ['si','st','so','inv','rev','ord'])if(src[fl]!=null)g[fl]=(g[fl]||0)+src[fl];return g}
+/* ---------- fixing a partner's published data (Data tab, Report coverage) ----------
+   Edits wait in the draft like new files and go out with Publish:
+   move   p, from, to   a week's records to another week (the target week is replaced)
+   drop   p, w          a week's records
+   restore p, v, facts   every record of the partner as it was in an earlier published version */
+const fromArr=a=>{const f={p:a[0],w:a[1],ean:a[2]};['si','st','so','inv','rev','ord'].forEach((k,i)=>{if(a[3+i]!=null)f[k]=a[3+i]});return f};
+function applyEdits(facts,edits){const keys=new Set();
+  for(const e of edits){
+    if(e.kind==='move'){const moved=[];for(const [k,f] of facts)if(f.p===e.p&&(f.w===e.from||f.w===e.to)){facts.delete(k);if(f.w===e.from)moved.push(f)}
+      for(const f of moved){f.w=e.to;facts.set(f.p+'|'+f.w+'|'+f.ean,f)}keys.add(e.p+'|'+e.from);keys.add(e.p+'|'+e.to);
+      if(e.p==='IRD')S.ird=S.ird.filter(l=>l.w!==e.to).map(l=>l.w===e.from?{...l,w:e.to}:l)}
+    else if(e.kind==='drop'){for(const [k,f] of facts)if(f.p===e.p&&f.w===e.w)facts.delete(k);keys.add(e.p+'|'+e.w);if(e.p==='IRD')S.ird=S.ird.filter(l=>l.w!==e.w)}
+    else if(e.kind==='restore'){for(const [k,f] of facts)if(f.p===e.p){facts.delete(k);keys.add(f.p+'|'+f.w)}
+      for(const a of e.facts){const f=fromArr(a);facts.set(f.p+'|'+f.w+'|'+f.ean,f);keys.add(f.p+'|'+f.w)}
+      if(e.p==='IRD'&&e.ird)S.ird=e.ird.slice();if(e.p==='OPPO E-shop'&&e.orders)S.orders=e.orders.slice()}}
+  return keys}
+const editLabel=e=>e.kind==='move'?`${e.p}: ${wkL(e.from)} moved to ${wkL(e.to)}`:e.kind==='drop'?`${e.p}: ${wkL(e.w)} deleted`:`${e.p}: back to the version of ${new Date(e.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}${e.by?' by '+e.by:''}`;
+
+// Weeks for a partner's report go in order. A week taken from the file name (Hurá Mobil, Mobil Pohotovost, O2,
+// e-shop stock, saved mappings) is moved to the last finished week if it hasn't finished yet, and to the week
+// after the partner's newest one if it would skip weeks; the week box on the file overrides both.
+const NAME_KINDS={mp:'Mobil Pohotovost',hura:'Hurá Mobil',o2:'O2',esstock:'OPPO E-shop'};
+function weekRules(r,lastOf){r.seq=null;r.warn=null;const k=r.det?.kind;if(!k||k==='eshop'||k==='promo')return;
+  const p=NAME_KINDS[k]||(k==='generic'?r.det.map?.partner:null);const done=lastDoneWeek();const L=p?lastOf[p]:null;const nx=L?nextW(L):null;
+  if(!r.week&&(NAME_KINDS[k]||k==='generic')){const was=r.wk;let w=was;const why=[];
+    if(w>done){w=done;why.push(`${wkL(was)} isn't over yet`)}
+    if(nx&&w>nx){w=nx;why.push(`${p}'s newest week is ${wkL(L)}`)}
+    if(w!==was){r.wk=w;r.seq={was,why:why.join(', ')}}}
+  if(r.wk>done)r.warn=`${wkL(r.wk)} isn't over yet`;else if(p&&nx&&r.wk>nx)r.warn=`skips ${wkL(nx)} for ${p} (newest: ${wkL(L)})`}
+
 function process(){
-  const B=S.base||{};const D=S.draft||{files:[],manual:[],aliases:{},mappers:{},settings:null,master:null};
+  const B=S.base||{};const D=S.draft||{files:[],manual:[],aliases:{},mappers:{},settings:null,master:null,edits:[]};
   S.aliases={...(B.aliases||{}),...D.aliases};S.mappers={...(B.mappers||{}),...D.mappers};S.set=Object.assign({},DEF_SET,B.settings||{},D.settings||{});
   S.products=new Map();S.newModels=[];S.src=[];S.unm=[];S.changes=[];
   for(const p of B.products||[])S.products.set(p.ean,decorate({...p}));
@@ -384,6 +414,9 @@ function process(){
     for(const f of M.facts.values()){let ean=f.ean;if(ean.startsWith('?')){const nm=ean.slice(1);const m=matchName(nm);ean=m?m.ean:'x:'+norm(nm);if(!m)ensureProduct(ean,nm,f.p)}addFact(facts,f.p,f.w,ean,f)}}
   const before=new Map([...facts].map(([k,f])=>[k,{...f}]));
   S.orders=[...(B.orders||[])];S.promos=[...(B.promos||[])];S.ird=[...(B.ird||[])];S.excl=D.files.length?[]:[...(B.excl||[])];
+  const editKeys=applyEdits(facts,D.edits||[]);
+  // each partner's newest week, for the week rules below
+  const lastOf={};for(const f of facts.values())if(f.so!=null||f.st!=null||f.inv!=null)lastOf[f.p]=Math.max(lastOf[f.p]||0,f.w);
   S.files=D.files;const recs=S.files.filter(r=>!r.error);
   for(const r of recs){if(!r.det)r.det=detect(r);r.auto=null;const K=KINDS[r.det.kind];if(K&&K.week){try{r.auto=K.week(r)}catch(e){r.auto=null}}}
   const fromFiles=mode(recs.filter(r=>['ird','denni','fast','o2','orange','alza'].includes(r.det.kind)).map(r=>r.auto))||mode(recs.filter(r=>r.det.kind!=='eshop').map(r=>r.auto));
@@ -391,7 +424,7 @@ function process(){
   MAINY=Math.floor(S.batchWeek/100);
   const results=[];const newIrd=[];let newPromos=null;
   for(const r of recs){const K=KINDS[r.det.kind];r.res=null;if(!K)continue;
-    r.wk=r.week||r.auto||S.batchWeek;r.assumed=!r.week&&!r.auto&&r.det.kind!=='eshop';
+    r.wk=r.week||r.auto||S.batchWeek;r.assumed=!r.week&&!r.auto&&r.det.kind!=='eshop';weekRules(r,lastOf);
     try{const res=K.parse(r,r.wk);res.file=r.name;r.res={rows:res.facts.length,unm:res.unm.length,excl:res.excl.length,weeks:[...res.weeks].filter(Boolean).sort(),partner:res.partner,scope:res.scope};results.push(res);
       if(res.orders)for(const o of res.orders){const i=S.orders.findIndex(x=>x.no===o.no);if(i>=0)S.orders[i]=o;else S.orders.push(o)}
       if(res.ird)newIrd.push(...res.ird)}
@@ -403,7 +436,7 @@ function process(){
   const repl=new Set();for(const res of results)for(const s of res.src)repl.add(s.partner+'|'+s.w+'|'+s.scope);
   for(const res of results)for(const f of res.facts){if(f.p==='iSpace')repl.add(f.p+'|'+f.w+'|all');if(f.p==='OPPO E-shop'&&f.so!=null)repl.add(f.p+'|'+f.w+'|Sell-Out')}
   const sumU=(map,p,w)=>{let u=0,n=0,i=0;for(const f of map.values())if(f.p===p&&f.w===w){u+=(PBY[p].kind==='dist'?f.st:f.so)||0;i+=f.inv||0;n++}return {u,n,i}};
-  const touchedManual=new Set(D.manual.map(m=>m.p+'|'+m.w));const touched=new Set([...repl].map(k=>k.split('|').slice(0,2).join('|')).concat([...touchedManual]));
+  const touchedManual=new Set(D.manual.map(m=>m.p+'|'+m.w));const fromFiles2=new Set([...repl].map(k=>k.split('|').slice(0,2).join('|')).concat([...touchedManual]));const touched=new Set([...fromFiles2,...editKeys]);
   const pre={};for(const k of touched){const [p,w]=k.split('|');pre[k]=sumU(before,p,+w)}
   for(const [k,f] of facts){if(repl.has(f.p+'|'+f.w+'|all')){facts.delete(k);continue}if(repl.has(f.p+'|'+f.w+'|Inventory'))delete f.inv;if(repl.has(f.p+'|'+f.w+'|Sell-Out')){delete f.so;delete f.rev;delete f.ord}}
   for(const res of results){for(const f of res.facts){if(f.w!=null)addFact(facts,f.p,f.w,f.ean,f)}S.src.push(...res.src);S.excl.push(...res.excl.map(x=>({...x,file:res.file})))}
@@ -412,7 +445,8 @@ function process(){
   const re=new Map();for(const f of facts.values()){let e=f.ean;if(e.startsWith('x:')){const p=S.products.get(e);const a=S.aliases[norm(p?p.name:e.slice(2))]||S.aliases[e.slice(2)];if(a&&S.products.has(a))e=a}addFact(re,f.p,f.w,e,f)}
   S.facts=re;
   for(const o of S.orders)for(const it of o.items||[])if(it.ean&&it.ean.startsWith('x:')){const a=S.aliases[norm(it.name)]||S.aliases['es:'+norm(it.sku)];if(a)it.ean=a}
-  for(const k of touched){const [p,w]=k.split('|');const after=sumU(S.facts,p,+w);S.changes.push({p,w:+w,before:pre[k],after})}
+  // weeks that only a fix touched are listed when something in them changed
+  for(const k of touched){const [p,w]=k.split('|');const after=sumU(S.facts,p,+w);const b=pre[k];if(!fromFiles2.has(k)&&b.u===after.u&&b.i===after.i&&b.n===after.n)continue;S.changes.push({p,w:+w,before:b,after})}
   S.changes.sort((a,b)=>a.w-b.w||PIDS.indexOf(a.p)-PIDS.indexOf(b.p));
   const used=new Set();for(const f of S.facts.values())used.add(f.ean);for(const o of S.orders)for(const it of o.items||[])if(it.ean)used.add(it.ean);
   for(const [e,p] of S.products){if(p.unmatched&&!used.has(e))S.products.delete(e)}
@@ -835,8 +869,9 @@ function renderData(){
   for(const r of S.files){const res=r.res||{};const k=r.det?.kind||'unknown';const err=r.error||res.error;
     html+=`<div class="fcard${err||k==='unknown'?' err':''}"><div><div class="nm">${esc(r.name)}</div><div class="meta">`+
      (err?`<span class="tag t-crit">Error</span><span>${esc(err)}</span>`:k==='unknown'?`<span class="tag t-crit">Not recognised</span><span>Map its columns once and the file is recognised from then on.</span>`:
-     `<span class="tag t-good">${esc(r.det.label)}</span>`+(k==='eshop'?`<span>weeks ${esc((res.weeks||[]).map(wkL).join(', ')||'–')}</span><span>${fmt(S.orders.filter(o=>o.valid&&(res.weeks||[]).includes(o.w)).length)} valid orders</span>`:k==='promo'?`<span>${fmt(S.promos.length)} promo lines</span>`:`<span>${fmt(res.rows)} rows</span>`)+(res.scope?`<span>${esc(res.scope==='Inventory'?'stock file':'sell-out file')}</span>`:'')+(res.unm?`<span class="tag t-ser">${res.unm} to pair</span>`:'')+(res.excl?`<span>${res.excl} left out</span>`:'')+(r.assumed?(S.batchFrom==='files'?'<span class="tag t-n">week taken from the other files</span>':'<span class="tag t-ser">no date in the file: set to last week</span>'):''))+
+     `<span class="tag t-good">${esc(r.det.label)}</span>`+(r.seq?`<span class="tag t-ser" title="${esc(r.seq.why)}">${esc(wkL(r.seq.was))} → ${esc(wkL(r.wk))}</span><span>${esc(r.seq.why)}, so it goes to ${esc(wkL(r.wk))}. Pick another week if that's wrong.</span>`:'')+(r.warn&&!r.seq?`<span class="tag t-crit">${esc(r.warn)}</span>`:'')+(k==='eshop'?`<span>weeks ${esc((res.weeks||[]).map(wkL).join(', ')||'–')}</span><span>${fmt(S.orders.filter(o=>o.valid&&(res.weeks||[]).includes(o.w)).length)} valid orders</span>`:k==='promo'?`<span>${fmt(S.promos.length)} promo lines</span>`:`<span>${fmt(res.rows)} rows</span>`)+(res.scope?`<span>${esc(res.scope==='Inventory'?'stock file':'sell-out file')}</span>`:'')+(res.unm?`<span class="tag t-ser">${res.unm} to pair</span>`:'')+(res.excl?`<span>${res.excl} left out</span>`:'')+(r.assumed?(S.batchFrom==='files'?'<span class="tag t-n">week taken from the other files</span>':'<span class="tag t-ser">no date in the file: set to last week</span>'):''))+
      `</div></div><div class="ctl">`+(k==='mp'?`<select class="sel" data-mt="${r.id}" aria-label="File type"><option${KINDS.mp.type(r)==='Inventory'?' selected':''}>Inventory</option><option${KINDS.mp.type(r)==='Sell-Out'?' selected':''}>Sell-Out</option></select>`:'')+(['eshop','promo','unknown'].includes(k)||err?'':wsel(r))+(k==='unknown'||k==='generic'?`<button class="btn sm" data-map="${r.id}">Map columns</button>`:'')+`<button class="btn sm" data-rm="${r.id}">Remove</button></div></div>`}
+  for(const e of D?.edits||[])html+=`<div class="fcard"><div><div class="nm">${esc(editLabel(e))}</div><div class="meta"><span class="tag t-ser">Fix</span><span>${e.kind==='move'?`every record of ${esc(wkL(e.from))} goes to ${esc(wkL(e.to))}; what was in ${esc(wkL(e.to))} is replaced`:e.kind==='drop'?'every record of that week is removed':'all of the partner\'s weeks as they were then; other partners stay as they are'}</span></div></div><div class="ctl"><button class="btn sm" data-rme="${e.id}">Remove</button></div></div>`;
   for(const m of D?.manual||[])html+=`<div class="fcard"><div><div class="nm">Typed in: ${esc(m.p)} · ${esc(wkL(m.w))}</div><div class="meta"><span>${esc(m.name)}</span><span>sell-out ${fmt(m.so)}</span><span>stock ${fmt(m.inv)}</span></div></div><div class="ctl"><button class="btn sm" data-rmm="${m.id}">Remove</button></div></div>`;
   $('#fileList').innerHTML=html;
   const ch=hasDraft()?S.changes:[];
@@ -845,7 +880,7 @@ function renderData(){
   // coverage
   const last=S.weeks[S.weeks.length-1];if(last){const W=[];let k=last;for(let i=0;i<10;i++){W.unshift(k);k=prevW(k)}
     const has={};for(const f of S.facts.values()){const key=f.p+'|'+f.w;const h=has[key]||(has[key]={s:false,i:false});if(f.so!=null||f.st!=null)h.s=true;if(f.inv!=null)h.i=true}
-    $('#covTable').innerHTML=`<table class="tbl cov"><thead><tr><th>Partner</th>${W.map(w=>`<th class="c">${esc(wkL(w))}</th>`).join('')}</tr></thead><tbody>${PIDS.map(id=>`<tr><td><span class="sw2" style="background:${pColor(id)}"></span>${esc(id)}</td>${W.map(w=>{const h=has[id+'|'+w];return `<td class="h">${!h?'<span class="m">–</span>':h.s&&h.i?'<div class="y" title="sales and stock">✓</div>':`<div class="p" title="${h.s?'sales only':'stock only'}">${h.s?'S':'I'}</div>`}</td>`}).join('')}</tr>`).join('')}</tbody></table><p class="note">✓ sales and stock · S sales only · I stock only · – nothing. iSpace and the e-shop don't report stock.</p>`}else $('#covTable').innerHTML='<div class="empty">No weeks yet.</div>';
+    $('#covTable').innerHTML=`<table class="tbl cov"><thead><tr><th>Partner</th>${W.map(w=>`<th class="c">${esc(wkL(w))}</th>`).join('')}<th></th></tr></thead><tbody>${PIDS.map(id=>`<tr${S.fix===id?' class="fixon"':''}><td><span class="sw2" style="background:${pColor(id)}"></span>${esc(id)}</td>${W.map(w=>{const h=has[id+'|'+w];return `<td class="h">${!h?'<span class="m">–</span>':h.s&&h.i?'<div class="y" title="sales and stock">✓</div>':`<div class="p" title="${h.s?'sales only':'stock only'}">${h.s?'S':'I'}</div>`}</td>`}).join('')}<td class="r"><button class="btn sm ghost" data-fix="${esc(id)}" title="Move or delete a week, or go back to an earlier state">${S.fix===id?'Close':'Fix'}</button></td></tr>`).join('')}</tbody></table>${S.fix?fixPanel(S.fix):''}<p class="note">✓ sales and stock · S sales only · I stock only · – nothing. iSpace and the e-shop don't report stock.</p>`}else $('#covTable').innerHTML='<div class="empty">No weeks yet.</div>';
   const opts=[...S.products.values()].filter(p=>!p.unmatched).sort((a,b)=>a.display.localeCompare(b.display));
   $('#unmBox').hidden=!S.unm.length;
   $('#unmTable').innerHTML=`<table class="tbl"><thead><tr><th>Name in the report</th><th>Partner</th><th>Pair with</th></tr></thead><tbody>${S.unm.map((u,i)=>`<tr><td>${esc(u.name)}</td><td>${esc(u.partner)}</td><td><select class="sel" data-u="${i}" style="max-width:380px;min-height:36px"><option value="">Choose…</option>${suggestions(u.name).map(p=>`<option value="${esc(p.ean)}">${esc(p.display)}</option>`).join('')}<option disabled>──────────</option>${opts.map(p=>`<option value="${esc(p.ean)}">${esc(p.display)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>`;
@@ -860,6 +895,40 @@ function renderData(){
   for(const [id,k] of [['sIsp','isp'],['sMp','mp'],['sHura','hura'],['sDom','dom'],['sLow','low'],['sHigh','high']])$('#'+id).value=S.set[k];
   $('#footL').textContent=S.base?.savedAt?`Dataset saved ${new Date(S.base.savedAt).toLocaleString('en-GB')} · ${fmt(S.facts.size)} records · ${fmt(S.products.size)} products`:'';
 }
+
+// the fix panel under Report coverage for one partner
+function fixPanel(p){
+  const ws=[...new Set([...S.facts.values()].filter(f=>f.p===p&&(f.so!=null||f.st!=null||f.inv!=null)).map(f=>f.w))].sort((a,b)=>b-a);
+  const last=S.weeks[S.weeks.length-1];const tgt=[...new Set([...S.weeks.slice(-16),lastDoneWeek(),last&&nextW(last)].filter(Boolean))].sort((a,b)=>b-a);
+  const from=S.fixFrom&&ws.includes(S.fixFrom)?S.fixFrom:ws[0];const to=S.fixTo||(from?prevW(from):null);
+  const hist=(S.meta?.history||[]).slice(1);const eshop=p==='OPPO E-shop';
+  const opt=(list,sel)=>list.map(w=>`<option value="${w}"${w===sel?' selected':''}>${esc(wkL(w))}${ws.includes(w)?'':' (empty)'}</option>`).join('');
+  return `<div class="fixbox" id="fixBox"><h4><span class="sw2" style="background:${pColor(p)}"></span>${esc(p)}</h4>
+   ${ws.length&&!eshop?`<div class="fixrow"><b>Move</b> everything in <select class="sel" id="fxFrom">${opt(ws,from)}</select> to <select class="sel" id="fxTo">${opt(tgt,to)}</select><button class="btn sm" id="fxMove">Move</button><span class="muted">What's in the target week now is replaced.</span></div>
+   <div class="fixrow"><b>Delete</b> <select class="sel" id="fxDrop">${opt(ws,from)}</select><button class="btn sm" id="fxDel">Delete week</button></div>`:eshop?'<p class="muted">The e-shop\'s weeks come from the order dates, so they aren\'t moved; going back works.</p>':''}
+   <div class="fixrow"><b>Undo</b> <button class="btn sm" id="fxUndo"${hist.length?'':' disabled'}>Back to before the last update of ${esc(p)}</button>${hist.length?`<span class="muted">or to</span><select class="sel" id="fxVer">${hist.map(h=>`<option value="${esc(h.version)}">${esc(new Date(h.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))} · ${esc(h.by)} · ${esc((h.summary||'').slice(0,60))}</option>`).join('')}</select><button class="btn sm" id="fxRestore">Use this version</button>`:'<span class="muted">No earlier versions are kept yet.</span>'}</div>
+   <p class="note" style="margin:8px 0 0">Only ${esc(p)} changes; other partners stay as they are. The fix goes into the update above: check "What this update changes" and publish.</p></div>`}
+const VCACHE=new Map();
+async function versionData(v){if(VCACHE.has(v))return VCACHE.get(v);const r=await fetch('/api/runrates?what=version&v='+encodeURIComponent(v),{credentials:'same-origin'});if(r.status!==200)throw new Error('That version is no longer stored.');const d=JSON.parse(await gunzip(await r.arrayBuffer()));VCACHE.set(v,d);return d}
+const partOf=(d,p)=>({facts:(d.facts||[]).filter(a=>a[0]===p).sort((a,b)=>a[1]-b[1]||String(a[2]).localeCompare(String(b[2]))),ird:p==='IRD'?d.ird||[]:null,orders:p==='OPPO E-shop'?d.orders||[]:null});
+const partSig=x=>JSON.stringify([x.facts,x.ird&&x.ird.length,x.orders&&x.orders.length]);
+async function restorePartner(p,v){const h=(S.meta?.history||[]).find(x=>x.version===v);const d=await versionData(v);const x=partOf(d,p);
+  const D=draft();D.edits=(D.edits||[]).filter(e=>!(e.kind==='restore'&&e.p===p));D.edits.push({id:'e'+Date.now(),kind:'restore',p,v,at:h?.at||d.savedAt,by:h?.by||'',...x});process();render();toast(`${p} goes back to the version of ${new Date(h?.at||d.savedAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}. Check the changes and publish.`,6000)}
+// the newest earlier version in which the partner's data differs from what's published now
+async function undoPartner(p){const hist=(S.meta?.history||[]).slice(1);if(!hist.length||!S.base)return toast('No earlier versions are kept yet.');
+  const now=partSig(partOf(S.base,p));
+  for(const h of hist.slice(0,12)){let d;try{d=await versionData(h.version)}catch(e){continue}if(partSig(partOf(d,p))!==now)return restorePartner(p,h.version)}
+  toast(`${p} looks the same in the last ${Math.min(12,hist.length)} versions. Pick one in the list.`,6000)}
+$('#covTable').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.fix){S.fix=S.fix===b.dataset.fix?null:b.dataset.fix;S.fixFrom=S.fixTo=null;renderData();return}
+  const p=S.fix;if(!p)return;const D=draft();D.edits=D.edits||[];
+  try{
+    if(b.id==='fxMove'){const from=+$('#fxFrom').value,to=+$('#fxTo').value;if(from===to)return toast('Pick a different week to move to.');D.edits.push({id:'e'+Date.now(),kind:'move',p,from,to});process();render();toast(`${p}: ${wkL(from)} goes to ${wkL(to)}. Check the changes and publish.`,6000)}
+    else if(b.id==='fxDel'){const w=+$('#fxDrop').value;D.edits.push({id:'e'+Date.now(),kind:'drop',p,w});process();render();toast(`${p}: ${wkL(w)} will be deleted. Check the changes and publish.`,6000)}
+    else if(b.id==='fxUndo'){b.disabled=true;b.textContent='Looking through earlier versions…';await undoPartner(p)}
+    else if(b.id==='fxRestore'){b.disabled=true;await restorePartner(p,$('#fxVer').value)}
+  }catch(err){toast(String(err.message||err),6000);renderData()}};
+$('#covTable').onchange=e=>{if(e.target.id==='fxFrom'){S.fixFrom=+e.target.value;S.fixTo=null;renderData()}else if(e.target.id==='fxTo')S.fixTo=+e.target.value};
 
 function renderPrices(){
   const P0=S.prices||{};const at=P0.fetchedAt?new Date(P0.fetchedAt):null;const W8=S.f.to!=null?new Set([0,1,2,3,4,5,6,7].map(i=>backW(S.f.to,i))):new Set();
@@ -1359,6 +1428,7 @@ function summaryText(){
   for(const [w,ps] of Object.entries(byW))parts.push(`${wkL(+w)}: ${ps.join(', ')}`);
   if(D.master)parts.unshift('History from '+D.master.name);if(S.promos.length&&D.files.some(f=>f.det?.kind==='promo'))parts.push('promo plan');
   if(Object.keys(D.aliases).length)parts.push(`${Object.keys(D.aliases).length} pairing(s)`);if(D.settings)parts.push('cleaning rules');
+  for(const e of D.edits||[])parts.unshift(editLabel(e));
   return parts.join(' · ').slice(0,580);
 }
 async function publish(){
@@ -1438,7 +1508,7 @@ $('#dlBtn').onclick=async()=>{const b=$('#dlBtn');b.disabled=true;const t=b.text
   catch(e){console.error(e);toast('Could not build the Excel: '+(e.message||e),6000)}finally{b.disabled=false;b.textContent=t}};
 $('#copyBtn').onclick=async()=>{const tt=TBL.rrTable;if(!tt)return;const W=rrRows(S.rr.g)[0]?.W||[];const lines=[['Model','Partner','Series','EAN',...W.map(w=>'SO '+wkL(w)),'Runrate','Stock','Distributor stock','Retail stock','Days of stock'].join('\t'),...tt.rows.map(r=>[r.name,r.partner,r.series,r.p.ean,...r.so,r.rr.toFixed(1),r.stock,r.invD,r.invR,r.dos==null||r.dos===Infinity?'':Math.round(r.dos)].join('\t'))].join('\n');try{await navigator.clipboard.writeText(lines);toast(`Copied ${tt.rows.length} rows`)}catch(e){toast('The browser blocked copying')}};
 $('#fileList').onchange=e=>{const t=e.target;const r=S.files.find(f=>f.id===(t.dataset.w||t.dataset.mt));if(!r)return;if(t.dataset.w)r.week=+t.value;if(t.dataset.mt)r.mpType=t.value;process();render()};
-$('#fileList').onclick=e=>{const b=e.target.closest('button');if(!b)return;const D=draft();if(b.dataset.rm){if(b.dataset.rm==='master')D.master=null;else D.files=D.files.filter(f=>f.id!==b.dataset.rm);process();render()}if(b.dataset.rmm){D.manual=D.manual.filter(m=>m.id!==b.dataset.rmm);process();render()}if(b.dataset.map){const r=S.files.find(f=>f.id===b.dataset.map);if(r)openMapper(r)}};
+$('#fileList').onclick=e=>{const b=e.target.closest('button');if(!b)return;const D=draft();if(b.dataset.rm){if(b.dataset.rm==='master')D.master=null;else D.files=D.files.filter(f=>f.id!==b.dataset.rm);process();render()}if(b.dataset.rmm){D.manual=D.manual.filter(m=>m.id!==b.dataset.rmm);process();render()}if(b.dataset.rme){D.edits=(D.edits||[]).filter(x=>x.id!==b.dataset.rme);process();render()}if(b.dataset.map){const r=S.files.find(f=>f.id===b.dataset.map);if(r)openMapper(r)}};
 $('#unmTable').onchange=e=>{const t=e.target;if(!t.dataset.u||!t.value)return;const u=S.unm[+t.dataset.u];draft().aliases[norm(u.name)]=t.value;process();render();toast('Paired. Publish to save it for everyone.')};
 $('#histTable').onclick=e=>{const b=e.target.closest('[data-restore]');if(b)restore(b.dataset.restore)};
 $('#mPartner').onchange=e=>{S.man.p=e.target.value;renderManual()};$('#mWeek').onchange=e=>{S.man.w=+e.target.value;renderManual()};

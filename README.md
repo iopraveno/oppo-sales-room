@@ -54,7 +54,11 @@ Every report covers Monday to Sunday (ISO weeks). On Monday, open the *Data* tab
 
 Files without a date (Mobil Pohotovost, Hurá Mobil, e-shop stock) get the week of the other files, or last week; the page marks them "week assumed" so the week can be changed before publishing. A file for a week that is already published replaces that partner's week (for Mobil Pohotovost the stock and sell-out files separately).
 
-Every publish is stored as a version; *Update history* can restore any of the last 30. Product pairings and cleaning rules made in the page are part of the dataset, so they apply for the whole team.
+Weeks go in order. A week taken from the file name (Mobil Pohotovost, Hurá Mobil, O2, e-shop stock, saved column mappings) that hasn't finished yet becomes the last finished week, and one that would skip weeks becomes the week after the partner's newest one; the file shows it ("W52 → W51" and why), and its week box overrides it. A week chosen by hand or read from the dates in the file is kept, with a red tag when it hasn't finished yet or skips a week.
+
+**Fixing one partner** (*Report coverage*, **Fix** next to the partner): move everything of one week to another week (what was in the target week is replaced), delete a week, or put the partner back the way it was before its last update (or in any kept version). Only that partner changes, the others stay as they are. A fix waits in the update like a new file: check "What this update changes" and publish. The e-shop's weeks come from its order dates, so they aren't moved; going back works for it too.
+
+Every publish is stored as a version; *Update history* can restore any of the last 30 (the whole dataset, every partner). Product pairings and cleaning rules made in the page are part of the dataset, so they apply for the whole team.
 
 **Finding your way around.** The week picker at the top left (‹ › or the arrow keys) chooses the week every tab shows; *compared with* sets what all the changes are measured against: the week before, 4 weeks earlier, the same week last year, the average of the 4 weeks before, or any week. *Compare* puts two weeks side by side by partner and by product, with the biggest movers. The search finds products, series, partners, e-shop orders and weeks (W45, 45, 26W45 or a date like 24.11.). Partner, category and series filters apply to every tab; the address in the browser always holds the tab, week, comparison and filters, so *Copy link* shares exactly what you see.
 
